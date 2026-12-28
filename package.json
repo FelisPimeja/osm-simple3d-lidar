@@ -1,0 +1,21 @@
+{
+  "name": "osm-simple3d-lidar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "ISC",
+  "description": "View-only LAS/LAZ point-cloud plugin for OSM Simple 3D Editor",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "npm run build && node --test scripts/*.test.mjs",
+    "dev": "vite --host 127.0.0.1 --port 5180 --strictPort"
+  },
+  "dependencies": {
+    "@loaders.gl/las": "^4.5.5",
+    "proj4": "^2.23.1"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.3"
+  }
+}

@@ -1,0 +1,3 @@
+# Generated code and verbatim upstream notices may contain trailing whitespace.
+dist/** -whitespace
+licenses/** -whitespace

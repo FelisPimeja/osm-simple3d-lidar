@@ -1,0 +1,46 @@
+# LiDAR points for OSM Simple 3D Editor
+
+A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/FelisPimeja/osm-simple3d-editor). Reads small local LAS/LAZ point clouds and displays them using the editor's point-cloud API. The editor does not depend on this repository or its decoding libraries.
+
+## Install
+
+Requires an editor build with `addPointCloudOverlay` and `addOverlayToggle` (API 1). The API extension is currently being developed alongside this prototype; older editor builds cannot run it.
+
+1. Open **Personal settings → Plugins → Custom** in the editor.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.1.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
+4. Click **Open Lamlash sample**, or select a local LAS/LAZ file and its coordinate system.
+5. Adjust X (east), Y (north), Z (up), and point size. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Closing the panel hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
+
+All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
+
+## Prototype scope
+
+- Local LAS/LAZ, LAS 1.0–1.4 and point formats 0–10; files up to 64 MiB.
+- Decoding and projection in a cancellable Worker using loaders.gl's `LAZRsLoader`.
+- At most one million displayed points, sampled by record stride when necessary.
+- Explicit file CRS: British National Grid (EPSG:27700), WGS84 (EPSG:4326), or Web Mercator (EPSG:3857).
+- Manual metre offsets and screen-space point size; colour by classification.
+- BNG uses an approximate Helmert transform, without OSTN15/OSGM15 datum grids. Source heights are retained; vertical datums are not transformed.
+- View only: no measurements, snapping, edits, inferred tags, automatic alignment, or COPC streaming.
+
+The bundled [Lamlash sample](public/samples/README.md) contains 663,010 points around St George's Church. Data: © Crown copyright Scottish Government, Open Government Licence v3.0. The sample is separate from the software's ISC licence.
+
+## Development
+
+```sh
+npm ci
+npm test
+```
+
+`npm test` builds the plugin and its Worker, tests LAS header validation and projection precision, then decodes and projects the real Lamlash LAZ through the built Worker and WASM.
+
+`src/editor-api.ts` describes only the API surface consumed by this plugin; there is no import from an editor checkout. `src/plugin.ts` owns controls and file selection; `src/decode.ts` owns projection and validation; `src/worker.ts` owns decoding. The plugin and Worker are separate ES-module entries. A local Blob bootstrap imports the remote Worker, and all sample/WASM/chunk URLs resolve relative to the plugin's own modules. This supports an editor and plugin hosted on different origins.
+
+For local testing, serve the repository over HTTPS with CORS enabled and add its `simple3d-plugin.json` URL as a custom plugin. The manifest references `dist/plugin.js`. `npm run dev` serves the repository over HTTP with CORS on port 5180; the editor's normal custom-plugin UI requires an HTTPS URL, so use an HTTPS reverse proxy for that flow. Rebuild after source changes.
+
+Before releasing, run `npm test` and commit the updated `dist/` alongside the source. Tag that commit and pin the tag when installing. The built distribution includes loaders.gl, proj4 and laz-rs WASM; see [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/` for upstream notices.
+
+## Licence
+
+Software: ISC, see [LICENSE](LICENSE). Sample data: OGL v3.0, see its [provenance](public/samples/README.md).
