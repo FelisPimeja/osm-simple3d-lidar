@@ -1,10 +1,10 @@
 # CLSS and PNOA 3D source feasibility
 
-Checked 2026-12-28 after the v0.4.0 COPC release. These are integration findings; neither source has been added to the plugin.
+Checked after the v0.4.0 COPC release and updated for v0.5.0. Slovenia local-tile profiles are implemented; automatic discovery from CLSS and rendering of PNOA meshes remain pending.
 
 | Source | Confirmed delivery | Integration path |
 | --- | --- | --- |
-| [CLSS, Slovenia](https://clss.si/) | Classified LAZ downloads in 1 × 1 km sheets; live viewer transport unverified | Add source CRS/local-file support first; identify the viewer's public streaming endpoint before choosing an online adapter |
+| [CLSS, Slovenia](https://clss.si/) | Classified LAZ downloads in 1 × 1 km sheets; live viewer transport unverified | Local tiles and EPSG:3794 supported in v0.5; identify the public streaming endpoint for automatic discovery |
 | [PNOA OV 3D, Spain](https://github.com/osmlab/editor-layer-index/pull/3129) | Nested OGC 3D Tiles, b3dm containing textured glTF triangle meshes | Separate 3D Tiles plugin and a minimal editor mesh-rendering API |
 
 ## CLSS
@@ -15,7 +15,7 @@ Both an HTTP client and a normal test browser received a Cloudflare security ver
 
 A [secondary description by a converter author](https://www.linkedin.com/posts/znidaricmarcel_lidar-pointcloud-e57-activity-7468005141686980608-y90O) identifies D96/TM (EPSG:3794) and CC BY 4.0. [EPSG:3794](https://epsg.io/3794) is the Slovene National Grid. Confirm CRS, height datum and source licensing from an actual sheet/header and the portal's data terms before adding a preset; the generic [E-prostor terms](https://www.e-prostor.gov.si/pogoji-uporabe/) do not by themselves establish that dataset's specific licence.
 
-The current local-file UI has three explicit CRS options and a 64 MiB limit. It does not yet expose EPSG:3794 or inspect local WKT automatically. Small, cropped CLSS LAZ files could use the existing decoder/renderer after that CRS addition. Full 1 km sheets may exceed the local-file limit; actual size remains unmeasured. If the portal supplies only ordinary LAZ, online spatial refinement needs an available spatial index/streaming service or prior conversion to COPC. A direct, Range/CORS-enabled COPC URL with supported WKT would already fit the v0.4.0 URL loader.
+Version 0.5 exposes EPSG:3794 and custom PROJ/WKT definitions through a shared registry. The Slovenia profiles accept multiple downloaded LAS/LAZ files, up to 192 MiB per tile subject to the selected memory budget, while ordinary single-file mode retains its 64 MiB limit. Actual CLSS file sizes and headers remain unmeasured. If the portal supplies only ordinary LAZ, online spatial refinement needs an available spatial index/streaming service or prior conversion to COPC. A direct, Range/CORS-enabled COPC URL with supported WKT would already fit the v0.4.0 URL loader.
 
 Next useful evidence: one GKOT sheet, its download URL and the viewer's metadata request for that sheet. Then verify header/WKT, `copc` VLR, Range/CORS and height alignment. Additional editor API work is unlikely for a point-cloud format adapter.
 
@@ -36,3 +36,15 @@ The current point-cloud API cannot represent these textured surfaces. A separate
 The PR's `license_url` points to a service directory. [IGN's published usage conditions](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf) describe CC BY 4.0 and visible source attribution; preserve the PNOA/producer/date attribution for the chosen dataset. This assessment concerns display, and does not establish OSM tracing permission.
 
 PNOA is technically the more immediately verifiable online service, but its integration is a larger rendering task than adding another point-cloud source. CLSS remains the closer fit to the existing LiDAR plugin once an actual tile and streaming endpoint can be inspected.
+
+## Follow-up: QGIS downloader cross-check
+
+The supplied [nejcd/LidarSloveniaDataDownloader](https://github.com/nejcd/LidarSloveniaDataDownloader) was inspected at `d07bc9c510295ca708edf6f3ac9fcbef6a0be929` (2017-03-25). It concerns the earlier LSS/ARSO data, not the CLSS 2023–2025 portal. Its tile grid is bundled as Shapefiles, rather than fetched from CLSS. Fields `NAME` and `BLOK` identify the easting/northing tile and acquisition block. Its D96 `.prj` confirms EPSG:3794 parameters; the README also offers D48/GK (EPSG:3912). No QGIS plugin code or bundled grid was copied into this repository.
+
+One actual grid record, `NAME=393_73`, `BLOK=b_11`, resolves to:
+
+`https://gis.arso.gov.si/lidar/GKOT/laz/b_11/D96TM/TM_393_73.laz`
+
+The original HTTP URL redirects to HTTPS. A header request returned 200, length 13,144,867 bytes; a 375-byte Range GET returned 206 and a valid LAS 1.2 / format 1 header with 2,888,217 points. The tested response to the editor Origin had no `Access-Control-Allow-Origin`, so direct browser access cannot be assumed. The tile was downloaded to a temporary directory for local testing, not redistributed in the repository. This is a useful earlier-survey integration test, not an address template for modern CLSS.
+
+Version 0.5 adds shared source/CRS infrastructure, a CLSS profile defaulting to D96/TM and a separate LSS/ARSO profile. Both accept local tiles and the plugin's explicit remote tile-index format. Actual CLSS automatic discovery remains pending portal access. Mesh/3D Tiles sources remain a separate plugin proposal.

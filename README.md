@@ -4,12 +4,12 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 
 ## Install
 
-Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.4.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots; reload an updated editor before connecting it.
+Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.5.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots; reload an updated editor before connecting it.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.4.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.5.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
-4. Click **Open Lamlash sample**, or select a local LAS/LAZ file and its coordinate system.
+4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
@@ -18,8 +18,8 @@ All release assets are checked in under `dist/`; the editor loads the manifest a
 
 - Local LAS/LAZ, LAS 1.0–1.4 and point formats 0–10; files up to 64 MiB.
 - Decoding and projection in a cancellable Worker using loaders.gl's `LAZRsLoader`.
-- At most one million displayed points, sampled by record stride when necessary.
-- Explicit file CRS: British National Grid (EPSG:27700), WGS84 (EPSG:4326), or Web Mercator (EPSG:3857).
+- At most one million points per local file, sampled by record stride when necessary; streaming sources have a two-million-point aggregate limit.
+- Shared CRS registry: British National Grid (EPSG:27700), Slovenia D96/TM (EPSG:3794), WGS84 (EPSG:4326), Web Mercator (EPSG:3857), or custom PROJ/WKT.
 - Manual metre offsets and screen-space point size; colour by classification.
 - BNG uses an approximate Helmert transform, without OSTN15/OSGM15 datum grids. Source heights are retained; vertical datums are not transformed.
 - View only: no measurements, snapping, edits, inferred tags, automatic alignment, or automatic registration.
@@ -53,7 +53,7 @@ This changes point footprints only; it does not interpolate a surface or add sur
 
 ## COPC by URL
 
-Enter a direct `.copc.laz` URL and click **Open COPC URL**. The server must support byte ranges (206 responses) and allow CORS from the editor's origin, including the `Range` header. A server that returns the entire file is rejected. Ordinary remote LAZ and EPT are not COPC and are not supported by this URL loader. Public URLs and signed URLs work; cross-origin cookies are not sent.
+Choose **COPC by URL**, enter a direct `.copc.laz` URL and click **Open COPC URL**. The server must support byte ranges (206 responses) and allow CORS from the editor's origin, including the `Range` header. A server that returns the entire file is rejected. Ordinary remote LAZ and EPT are not COPC and are not supported by this URL loader. Public URLs and signed URLs work; cross-origin cookies are not sent.
 
 The plugin reads the LAS header, WKT and COPC hierarchy, fits the source extent, then requests only nodes intersecting the camera frustum, including height, pitch and manual XYZ offsets. CRS comes from the source WKT, falling back to the selected CRS only if WKT is absent. Horizontal and declared height units are converted to metres; vertical datums are not transformed. Terrain or a manual Z offset may be necessary, especially at close zooms.
 
@@ -68,3 +68,38 @@ For a public smoke test, the COPC project uses [Autzen](https://s3.amazonaws.com
 ## Other sources
 
 [CLSS (Slovenia) and PNOA 3D (Spain): checked formats, access limits and proposed integration paths](docs/source-feasibility.md).
+
+## Source and CRS infrastructure
+
+Source descriptions live in `src/sources/catalog.ts`; they declare a stable ID, translated name, transport kind, default CRS, attribution, portal and an optional tile-index URL. Add a source using an existing transport by adding one descriptor. `src/sources/open.ts` constructs transport sessions through the shared `SourceSession` lifecycle: camera, budget, pause/resume, extent and disposal. New transport implementations belong in that directory. File picking remains a local-file UI operation.
+
+`src/crs.ts` owns projection definitions for all paths: local files, COPC hierarchy selection, streamed nodes and whole-file tiles. Add a CRS there for a named UI option, or choose **Custom PROJ / WKT**. Definitions are validated before loading and resolved before sending them to a Worker. Arbitrary EPSG codes are not fetched automatically. Declared units are converted to metres; no vertical datum or geoid transformation is performed. D96/TM uses the approximate zero-parameter ETRS89-SVN → WGS84 transform; the BNG approximation still has no OSTN15/OSGM15 grids.
+
+## Slovenia and ordinary LAS/LAZ tiles
+
+Choose **Slovenia — CLSS tiles** to default to EPSG:3794, then select downloaded LAZ files together. There is also a separate **Slovenia — LSS / ARSO tiles** profile for the earlier survey. The CLSS portal is currently unavailable to our requests, and its automatic tile index remains unconfigured. These profiles support downloaded tiles now; neither is advertised as a working automatic national online source.
+
+Only headers of local files are read initially. The tile session selects visible files using 3D camera bounds and manual XYZ offsets, loads/decodes one file at a time, and allocates a point quota across visible tiles. Plain LAS is sampled directly; LAZ is decoded sequentially with laz-perf, retaining only sampled records instead of allocating the full uncompressed tile. Workers are terminated after each tile, releasing their WASM heap. Hidden geometry uses a bounded cache and is disposed when evicted. As fewer tiles become visible, undersampled files can be decoded again with a larger quota. Ordinary LAZ still requires a whole-file read; COPC remains the efficient option for spatial refinement within a file.
+
+The tile budget conservatively reserves **32 MiB + twice the largest selected compressed file**, then counts 96 bytes per retained/displayed point. The estimate includes input bytes and a WASM copy; it does not cap total browser/driver memory or garbage-collector timing. At most 32 visible tiles, 128 cached blocks, one million sampled points per tile and two million per source are retained. Individual tile files are limited to 192 MiB and are skipped if their indivisible input cannot fit the selected budget. Increasing memory can enable those files. Local single-file mode keeps its previous 64 MiB limit.
+
+For remote tiles, supply a direct JSON **Tile index URL**. Its server and tile servers need CORS. Indexes are versioned, limited to 4 MiB / 10,000 entries, with explicit native-coordinate 3D bounds and file byte lengths:
+
+```json
+{
+  "version": 1,
+  "name": "My point-cloud tiles",
+  "crs": "EPSG:3794",
+  "attribution": "Data producer and applicable attribution",
+  "tiles": [
+    {
+      "id": "tile-1",
+      "url": "tile-1.laz",
+      "bytes": 12345678,
+      "bounds": [462000, 102000, 250, 463000, 103000, 500]
+    }
+  ]
+}
+```
+
+This is a schema example, not a CLSS endpoint or an actual tile. URLs resolve relative to the index. Bounds are `[minX,minY,minZ,maxX,maxY,maxZ]` in the declared CRS, and `bytes` must be the actual tile length. A CRS can also be a full PROJ/WKT definition; when omitted, the selected CRS is used. Incorrect or oversized indexes and downloads are rejected before bypassing the budget. Adding official CLSS discovery later requires a provider/index adapter, without a new editor rendering API.

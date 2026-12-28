@@ -1,4 +1,8 @@
-import { CopcStream } from './copc-stream';
+import { coordinateSystems, resolveCrs } from './crs';
+import { sources } from './sources/catalog';
+import { openSource } from './sources/open';
+import { localTiles, loadTileIndex } from './sources/tiles';
+import type { SourceContext, SourceSession } from './sources/types';
 import type { PluginView, PluginApi, PluginPanel } from './editor-api';
 import { MAX_BYTES } from './limits';
 
@@ -14,10 +18,13 @@ export function activate(api: PluginApi) {
   let status: HTMLElement | undefined;
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
-  let stream: CopcStream | undefined, view: PluginView | undefined, url = '', memory = 128;
+  let stream: SourceSession | undefined, view: PluginView | undefined, url = '', indexUrl = '', memory = 128;
+  let sourceId = 'local', customCrs = '', loadedAttribution: string | undefined;
+  const source = () => sources.find(s => s.id === sourceId)!;
+  const selectedCrs = () => resolveCrs(crs === 'custom' ? customCrs : crs);
   if (!api.onViewChange || !cloud.setChunk) throw new Error('COPC support requires an updated editor. Reload the editor.');
   api.onViewChange(v => { view = v; stream?.setView(v, offsets); });
-  const dropStream = () => { stream?.dispose(); stream = undefined; };
+  const dropStream = () => { stream?.dispose(); stream = undefined; loadedAttribution = undefined; };
   const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
   applyPointSize();
   const updateStatus = (text: string) => { statusText = text; if (status) status.textContent = text; };
@@ -45,23 +52,35 @@ export function activate(api: PluginApi) {
     enableTerrain.textContent = t('Enable 3D terrain', 'Включить 3D-рельеф');
     enableTerrain.onclick = () => api.setTerrainEnabled(true);
     terrainActions.append(enableTerrain); terrainPrompt.append(terrainHint, terrainActions); body.append(terrainPrompt);
+    const sourceRow = document.createElement('label'); sourceRow.className = 'server-line';
+    const sourceSelect = document.createElement('select'); sourceSelect.setAttribute('aria-label', t('LiDAR source', 'Источник LiDAR'));
+    for (const entry of sources) { const option = document.createElement('option'); option.value = entry.id; option.textContent = t(...entry.name); sourceSelect.append(option); }
+    sourceSelect.value = sourceId; sourceRow.append(t('Source', 'Источник'), sourceSelect); body.append(sourceRow);
+    const sourceInfo = document.createElement('p'); sourceInfo.className = 'hint panel-note'; body.append(sourceInfo);
+    const context = (): SourceContext => ({ cloud, workerUrl: new URL('worker.js', moduleBase), crs: selectedCrs(), memory,
+      report: (text, nextSpacing) => { updateStatus(text); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
+    const begin = (session: SourceSession) => { stream = session; if (view) stream.setView(view, offsets); void stream.start(); };
     const note = document.createElement('p'); note.className = 'hint panel-note';
     note.textContent = t('Select the file CRS explicitly. British National Grid uses an approximate datum transform; height datum is unchanged. Set Z manually to match the scene (ground is zero without terrain).', 'Выберите систему координат файла. British National Grid: приближённое преобразование без сеток поправок. Система высот сохраняется. Смещением Z совместите облако со сценой (без рельефа земля на нуле).');
     body.append(note);
     const select = document.createElement('select');
-    for (const [value, label] of [['EPSG:27700', 'British National Grid — EPSG:27700 (Lamlash)'], ['EPSG:4326', 'WGS84 — EPSG:4326'], ['EPSG:3857', 'Web Mercator — EPSG:3857']]) {
+    for (const [value, label] of [...coordinateSystems.map(c => [c.id, c.name]), ['custom', t('Custom PROJ / WKT', 'Свой PROJ / WKT')]]) {
       const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
     }
     select.setAttribute('aria-label', t('File coordinate system', 'Система координат файла'));
-    select.value = crs; select.onchange = () => { crs = select.value; };
+    select.value = crs;
     const crsRow = document.createElement('label'); crsRow.className = 'server-line'; crsRow.append(t('Coordinates', 'Координаты'), select); body.append(crsRow);
+    const customRow = document.createElement('label'); customRow.className = 'server-line';
+    const customInput = document.createElement('textarea'); customInput.rows = 3; customInput.value = customCrs; customInput.maxLength = 65536; customInput.setAttribute('aria-label', t('Custom coordinate system', 'Своя система координат'));
+    customInput.oninput = () => { customCrs = customInput.value; }; customRow.append(t('PROJ / WKT', 'PROJ / WKT'), customInput); customRow.hidden = crs !== 'custom'; body.append(customRow);
+    select.onchange = () => { crs = select.value; customRow.hidden = crs !== 'custom'; };
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.las,.laz'; file.setAttribute('aria-label', t('LAS/LAZ file', 'Файл LAS/LAZ'));
     const loadFile = async (selected: File) => {
       stop(); dropStream(); const current = ticket;
       if (selected.size > MAX_BYTES) { updateStatus(t('File exceeds 64 MiB.', 'Файл превышает 64 МиБ.')); return; }
       updateStatus(t('Reading file…', 'Чтение файла…'));
       try {
-        const sourceCrs = crs, buffer = await selected.arrayBuffer();
+        const sourceCrs = selectedCrs(), buffer = await selected.arrayBuffer();
         if (disposed || current !== ticket) return;
         // Worker constructors require a same-origin URL. A local blob imports our remote ES module.
         const bootstrap = URL.createObjectURL(new Blob([`import ${JSON.stringify(new URL('worker.js', moduleBase).href)};`], { type: 'text/javascript' }));
@@ -84,7 +103,17 @@ export function activate(api: PluginApi) {
         worker.postMessage({ buffer, crs: sourceCrs }, [buffer]);
       } catch (error) { if (current === ticket) { updateStatus(String(error)); stop(); } }
     };
-    file.onchange = () => { const selected = file.files?.[0]; if (selected) void loadFile(selected); };
+    file.onchange = async () => {
+      const files = [...(file.files ?? [])]; if (!files.length) return;
+      if (source().kind !== 'tiles') { void loadFile(files[0]); return; }
+      stop(); dropStream(); const current = ticket; download = new AbortController();
+      updateStatus(t('Reading tile headers…', 'Чтение заголовков тайлов…'));
+      try {
+        const ctx = context(), data = await localTiles(files, ctx.crs, download.signal);
+        if (disposed || current !== ticket) return;
+        begin(openSource({ kind: 'tiles', data }, ctx));
+      } catch (e) { if (current === ticket) updateStatus(String(e)); }
+    };
     body.append(file);
     const urlRow = document.createElement('label'); urlRow.className = 'server-line';
     const urlInput = document.createElement('input'); urlInput.type = 'url'; urlInput.placeholder = 'https://…/cloud.copc.laz'; urlInput.value = url; urlInput.setAttribute('aria-label', 'COPC URL');
@@ -97,13 +126,41 @@ export function activate(api: PluginApi) {
     const loadUrl = document.createElement('button'); loadUrl.textContent = t('Open COPC URL', 'Открыть COPC по URL');
     loadUrl.onclick = () => {
       url = urlInput.value.trim(); if (!url) return;
-      stop(); dropStream();
-      stream = new CopcStream(url, crs, cloud, new URL('worker.js', moduleBase), (text, nextSpacing) => { updateStatus(text); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } }, memory);
-      if (view) stream.setView(view, offsets);
-      void stream.start();
+      try { const ctx = context(); stop(); dropStream(); begin(openSource({ kind: 'copc', url }, ctx)); } catch (e) { updateStatus(String(e)); }
     };
     remoteActions.append(loadUrl); body.append(remoteActions);
     const remoteHint = document.createElement('p'); remoteHint.className = 'hint panel-note'; remoteHint.textContent = t('COPC requires HTTP Range and CORS. CRS is read from the file; the selected CRS is a fallback. The memory budget estimates cloud buffers and decoder reserve, excluding the map. Detailed points load as you zoom in.', 'COPC требует HTTP Range и CORS. Система координат берётся из файла, выбранная выше — запасной вариант. Бюджет оценивает буферы облака и резерв декодера, без памяти карты. При приближении загружаются более детальные уровни.'); body.append(remoteHint);
+    const indexRow = document.createElement('label'); indexRow.className = 'server-line';
+    const indexInput = document.createElement('input'); indexInput.type = 'url'; indexInput.value = indexUrl; indexInput.placeholder = 'https://…/tiles.json'; indexInput.setAttribute('aria-label', t('Tile index URL', 'URL индекса тайлов'));
+    indexRow.append(t('Tile index URL', 'URL индекса тайлов'), indexInput); body.append(indexRow);
+    const indexActions = document.createElement('div'); indexActions.className = 'panel-actions';
+    const openIndex = document.createElement('button'); openIndex.textContent = t('Open tile index', 'Открыть индекс тайлов'); indexActions.append(openIndex); body.append(indexActions);
+    openIndex.onclick = async () => {
+      indexUrl = indexInput.value.trim(); if (!indexUrl) return;
+      stop(); dropStream(); const current = ticket; download = new AbortController();
+      updateStatus(t('Reading tile index…', 'Чтение индекса тайлов…'));
+      try {
+        const ctx = context(), data = await loadTileIndex(indexUrl, ctx.crs, download.signal);
+        if (disposed || current !== ticket) return;
+        loadedAttribution = data.attribution;
+        if (loadedAttribution) sourceInfo.textContent = loadedAttribution;
+        begin(openSource({ kind: 'tiles', data }, ctx));
+      } catch (e) { if (current === ticket) updateStatus(String(e)); }
+    };
+    const refreshSource = () => {
+      sourceSelect.value = sourceId;
+      const entry = source(); file.multiple = entry.kind === 'tiles'; file.hidden = entry.kind === 'copc';
+      urlRow.hidden = remoteActions.hidden = remoteHint.hidden = entry.kind !== 'copc';
+      indexRow.hidden = indexActions.hidden = entry.kind !== 'tiles';
+      memoryRow.hidden = entry.kind === 'file'; sourceInfo.replaceChildren();
+      if (entry.description) sourceInfo.append(t(...entry.description) + ' ');
+      if (entry.attribution) sourceInfo.append(entry.attribution + ' ');
+      if (entry.homepage) { const link = document.createElement('a'); link.href = entry.homepage; link.textContent = t('Source portal', 'Портал источника'); link.target = '_blank'; link.rel = 'noopener noreferrer'; sourceInfo.append(link); }
+      if (loadedAttribution && loadedAttribution !== entry.attribution) sourceInfo.append(' ' + t('Loaded data: ', 'Загруженные данные: ') + loadedAttribution);
+      customRow.hidden = crs !== 'custom';
+    };
+    sourceSelect.onchange = () => { sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); };
+    refreshSource();
     const sample = document.createElement('button');
     sample.textContent = t('Open Lamlash sample (3.7 MiB)', 'Открыть пример Lamlash (3,7 МиБ)');
     sample.onclick = async () => {
@@ -115,7 +172,7 @@ export function activate(api: PluginApi) {
         if (!response.ok) throw new Error(`Lamlash: HTTP ${response.status}`);
         const blob = await response.blob();
         if (disposed || ticket !== current) return;
-        select.value = crs = 'EPSG:27700';
+        select.value = crs = 'EPSG:27700'; sourceId = 'local'; refreshSource();
         await loadFile(new File([blob], 'lamlash-st-georges.laz'));
       } catch (error) { if (ticket === current) { updateStatus(String(error)); stop(); } }
     };

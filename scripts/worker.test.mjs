@@ -8,10 +8,16 @@ test('built LAZ worker decodes and projects the real Lamlash sample', async () =
   const name = 'worker.js';
   assert.ok(name, 'Build the editor before running the worker smoke test');
   const workerUrl = new URL(name, dir);
-  const previousSelf = globalThis.self, previousFetch = globalThis.fetch;
+  const previousSelf = globalThis.self, previousFetch = globalThis.fetch, previousImports = globalThis.importScripts, previousXHR = globalThis.XMLHttpRequest;
+  // Emscripten web build checks for a Worker and loads file: WASM through XHR.
+  globalThis.importScripts = () => {};
+  globalThis.XMLHttpRequest = class {
+    open(method, url) { this.url = url; }
+    send() { void readFile(new URL(this.url)).then(data => { this.status = 200; this.response = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength); this.onload(); }, error => this.onerror(error)); }
+  };
   const messages = [];
   globalThis.self = { location: { href: workerUrl.href }, postMessage: value => messages.push(value) };
-  globalThis.fetch = async url => new Response(await readFile(url), { headers: { 'Content-Type': 'application/wasm' } });
+  globalThis.fetch = async url => new Response(await readFile(typeof url === 'string' && url.startsWith('file:') ? new URL(url) : url), { headers: { 'Content-Type': 'application/wasm' } });
   try {
     await import(workerUrl.href);
     const source = await readFile(new URL('../public/samples/lamlash-st-georges.laz', import.meta.url));
@@ -29,7 +35,15 @@ test('built LAZ worker decodes and projects the real Lamlash sample', async () =
     assert.ok(Math.abs(result.origin[1] - 55.5392) < 0.001);
     const height = result.positions.filter((_, i) => i % 3 === 2);
     assert.ok(height.some(z => z > 20), 'Church spire heights should be retained');
+    await self.onmessage({ data: { kind: 'tile', buffer, crs: 'EPSG:27700', maxPoints: 100000 } });
+    const tile = messages.at(-1);
+    assert.equal(tile.error, undefined);
+    assert.equal(tile.count, 663010); assert.equal(tile.shown, Math.ceil(663010 / 7));
+    assert.ok(tile.positions.every(Number.isFinite));
+    assert.ok(Math.abs(tile.origin[0] - result.origin[0]) < 1e-8);
+    assert.ok(Math.abs(tile.origin[1] - result.origin[1]) < 1e-8);
+    assert.ok(Math.abs(tile.origin[2] - result.origin[2]) < 1e-5);
     await self.onmessage({ data: { buffer: new ArrayBuffer(16), crs: 'EPSG:27700' } });
     assert.match(messages.at(-1).error, /LAS\/LAZ/);
-  } finally { globalThis.self = previousSelf; globalThis.fetch = previousFetch; }
+  } finally { globalThis.self = previousSelf; globalThis.fetch = previousFetch; globalThis.importScripts = previousImports; globalThis.XMLHttpRequest = previousXHR; }
 });

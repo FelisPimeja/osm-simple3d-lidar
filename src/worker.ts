@@ -4,10 +4,11 @@ import lazPerfWasm from 'laz-perf/lib/web/laz-perf.wasm?url';
 import { estimatePointSpacing } from './spacing';
 import { LAZRsLoader } from '@loaders.gl/las';
 import { inspectLas, projectPoints } from './decode';
+import { MAX_TILE_BYTES } from './sources/fetch';
 import { MAX_BYTES } from './limits';
 
 let laz: ReturnType<typeof createLazPerf> | undefined;
-self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer: ArrayBuffer; crs: string; zScale?: number; header?: import('copc').Las.Header; node?: import('copc').Hierarchy.Node }>) => {
+self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer: ArrayBuffer; crs: string; zScale?: number; maxPoints?: number; header?: import('copc').Las.Header; node?: import('copc').Hierarchy.Node }>) => {
   try {
     const { buffer, crs } = event.data;
     if (event.data.kind === 'copc-node') {
@@ -22,6 +23,36 @@ self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer
       for (let i = 0; i < view.pointCount; i++) { source.set([x(i), y(i), z(i)], i * 3); colors.set(palette[classification(i)] ?? [210, 210, 210], i * 3); }
       const data = projectPoints(source, crs, event.data.zScale ?? 1);
       self.postMessage({ id, ...data, colors, spacing: estimatePointSpacing(data.positions) }, { transfer: [data.positions.buffer, colors.buffer] });
+      return;
+    }
+    if (event.data.kind === 'tile') {
+      if (buffer.byteLength > MAX_TILE_BYTES) throw new Error('Tile exceeds 192 MiB');
+      const quota = Math.max(1, Math.min(1_000_000, Math.floor(event.data.maxPoints ?? 250000)));
+      const { count, skip, format } = inspectLas(buffer, buffer.byteLength, quota);
+      const header = Las.Header.parse(new Uint8Array(buffer));
+      const shown = Math.ceil(count / skip), source = new Float64Array(shown * 3), colors = new Uint8Array(shown * 3);
+      const palette: Record<number, number[]> = { 2:[180,145,95],3:[140,200,80],4:[70,180,65],5:[35,145,50],6:[245,100,75],9:[70,150,245],17:[230,160,80] };
+      const compressed = (new Uint8Array(buffer)[104] & 128) !== 0;
+      let filePointer = 0, pointPointer = 0, reader: InstanceType<Awaited<NonNullable<typeof laz>>['LASZip']> | undefined;
+      const perf = compressed ? await (laz ??= createLazPerf({ locateFile: () => lazPerfWasm })) : undefined;
+      try {
+        if (perf) {
+          filePointer = perf._malloc(buffer.byteLength); pointPointer = perf._malloc(header.pointDataRecordLength);
+          perf.HEAPU8.set(new Uint8Array(buffer),filePointer); reader = new perf.LASZip(); reader.open(filePointer,buffer.byteLength);
+          if (reader.getCount() !== count || reader.getPointLength() !== header.pointDataRecordLength) throw new Error('Inconsistent LAZ tile header');
+        } else if (header.pointDataOffset + count * header.pointDataRecordLength > buffer.byteLength) throw new Error('Truncated LAS tile');
+        let output = 0;
+        for (let i=0;i<count;i++) {
+          if (reader) reader.getPoint(pointPointer);
+          if (i % skip) continue;
+          const point = perf ? new DataView(perf.HEAPU8.buffer,pointPointer,header.pointDataRecordLength) : new DataView(buffer,header.pointDataOffset+i*header.pointDataRecordLength,header.pointDataRecordLength);
+          for (let axis=0;axis<3;axis++) source[output*3+axis] = point.getInt32(axis*4,true)*header.scale[axis]+header.offset[axis];
+          const classification = point.getUint8(format<6?15:16) & (format<6?31:255);
+          colors.set(palette[classification] ?? [210,210,210],output*3);output++;
+        }
+      } finally { reader?.delete(); if(perf){perf._free(pointPointer);perf._free(filePointer);} }
+      const data = projectPoints(source,crs,event.data.zScale ?? 1);
+      self.postMessage({...data,colors,count,shown,spacing:estimatePointSpacing(data.positions)},{transfer:[data.positions.buffer,colors.buffer]});
       return;
     }
     if (buffer.byteLength > MAX_BYTES) throw new Error('Prototype file limit: 64 MiB');

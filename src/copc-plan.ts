@@ -1,4 +1,4 @@
-import proj4 from 'proj4';
+import { createProjection } from './crs';
 import type { PluginView } from './editor-api';
 export const POINT_BYTES = 96, RESERVE_BYTES = 32 * 1024 * 1024, MAX_BLOCKS = 128;
 export const pointCapacity = (mib: number) => Math.min(2_000_000, Math.floor((mib * 1024 * 1024 - RESERVE_BYTES) / POINT_BYTES));
@@ -7,10 +7,7 @@ export interface StreamNode { key: string; depth: number; pointCount: number; po
 export interface PageNode { key: string; pageOffset: number; pageLength: number; corners: Float64Array }
 const circumference = 2 * Math.PI * 6371008.8;
 export function projector(crs: string) {
-  const convert = proj4(crs, 'EPSG:4326'), definition = new proj4.Proj(crs);
-  const vertical = /(?:VERT_CS|VERTCRS|VERTICALCRS)\s*\[[\s\S]*?(?:LENGTHUNIT|UNIT)\s*\[\s*"[^"]+"\s*,\s*([\d.e+-]+)/i.exec(crs);
-  const zScale = vertical ? Number(vertical[1]) : (definition as unknown as { to_meter?: number }).to_meter ?? 1;
-  if (!Number.isFinite(zScale) || zScale <= 0) throw new Error('Unsupported COPC height units');
+  const { convert, zScale } = createProjection(crs);
   const ll = (x: number, y: number) => convert.forward([x, y]);
   const world = (x: number, y: number, z: number) => {
     const [lng, lat] = ll(x, y);
