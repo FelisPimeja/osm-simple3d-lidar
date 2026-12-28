@@ -39,11 +39,11 @@ try{
   const original=globalThis.fetch,removed=[],loaded=new Map(),reports=[];
   const cloud={setChunk(id,d){loaded.set(id,d.positions.length/3)},removeChunk(id){removed.push(id);loaded.delete(id)},setChunkVisible(){},fit(){},clear(){}};
   const tile=(id,x,bytes=1000)=>({id,bounds:[x,0,0,x+.1,.1,1],bytes,read:async()=>new ArrayBuffer(bytes)});
-  const stream=new TileStream({name:'test',crs:'EPSG:4326',tiles:[tile('a',0),tile('b',100),tile('huge',0,192*1048576)]},{cloud,workerUrl:new URL('https://example.test/worker.js'),crs:'EPSG:4326',memory:64,report:t=>reports.push(t)});
+  const stream=new TileStream({name:'test',crs:'EPSG:4326',tiles:[tile('a',0),tile('b',100),tile('huge',0,192*1048576)]},{cloud,workerUrl:new URL('https://example.test/worker.js'),crs:'EPSG:4326',memory:64,report:(t,s,a)=>reports.push({t,a})});
   stream.schedule=()=>{};await stream.start();
   stream.setView({matrix:[1000,0,0,0,0,1000,0,0,0,0,1,0,-500,-500,0,1],width:1000,height:1000,zoom:15},[0,0,0]);
   assert.deepEqual(stream.plan().selected.map(t=>t.id),['a']);assert.equal(stream.plan().tooLarge,true);
   stream.decode=async(b,q)=>({origin:[0,0,0],positions:new Float32Array(Math.min(q,100)*3),spacing:.1});
-  try{await stream.pump();assert.equal(loaded.has('a'),true);stream.pause();stream.resume();stream.dispose();assert.equal(loaded.size,0);assert.deepEqual(removed,['a']);}finally{globalThis.fetch=original;stream.dispose();}
+  try{await stream.pump();assert.equal(loaded.has('a'),true);assert.ok(reports.some(r=>r.a?.phase==='loading'));assert.ok(reports.some(r=>r.a?.phase==='decoding'));await stream.pump();assert.equal(reports.at(-1).a,undefined);stream.pause();stream.resume();stream.dispose();assert.equal(loaded.size,0);assert.deepEqual(removed,['a']);}finally{globalThis.fetch=original;stream.dispose();}
  });
 }finally{await vite.close()}

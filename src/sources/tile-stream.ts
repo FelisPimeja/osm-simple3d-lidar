@@ -99,13 +99,14 @@ export class TileStream implements SourceSession {
       const visible=[...this.cached].filter(([key])=>plan.wanted.has(key));
       const points=visible.reduce((sum,[,v])=>sum+v.count,0),resident=[...this.cached.values()].reduce((sum,v)=>sum+v.count,0);
       this.context.report(`${this.data.name}: ${points.toLocaleString()} points · ${visible.length}/${plan.selected.length} tiles · ~${Math.ceil((plan.reserve+resident*96)/1048576)} / ${this.memory} MiB${plan.tooLarge?' · some tiles need a larger memory budget':''}${plan.limited?' · tile limit reached':''}${next?' · loading…':''}`,
-        visible.length?Math.min(...visible.map(([,v])=>v.spacing)):undefined);
+        visible.length?Math.min(...visible.map(([,v])=>v.spacing)):undefined,next?{phase:'loading',target:next.id}:undefined);
       if(!next||plan.quota<1)return;
       try {
         this.evict(plan.capacity,plan.wanted,plan.quota,next.id);
         const buffer=await next.read(signal);
         if(signal.aborted||this.disposed)return;
         if(buffer.byteLength!==next.bytes)throw new Error('Tile length differs from its declared size');
+        this.context.report(`${this.data.name}: decoding ${next.id}…`,undefined,{phase:'decoding',target:next.id});
         const decoded=await this.decode(buffer,plan.quota);
         if(signal.aborted||this.disposed||!this.active)return;
         const current=this.plan();

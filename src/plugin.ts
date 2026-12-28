@@ -2,7 +2,7 @@ import { coordinateSystems, resolveCrs } from './crs';
 import { sources } from './sources/catalog';
 import { openSource } from './sources/open';
 import { localTiles, loadTileIndex } from './sources/tiles';
-import type { SourceContext, SourceSession } from './sources/types';
+import type { SourceActivity, SourceContext, SourceSession } from './sources/types';
 import type { PluginView, PluginApi, PluginPanel } from './editor-api';
 import { MAX_BYTES } from './limits';
 
@@ -15,7 +15,8 @@ export function activate(api: PluginApi) {
   let panel: PluginPanel | undefined, worker: Worker | undefined, disposed = false, ticket = 0;
   let download: AbortController | undefined;
   let statusText = t('Open a small LAS/LAZ file (up to 64 MiB).', 'Откройте небольшой LAS/LAZ-файл (до 64 МиБ).');
-  let status: HTMLElement | undefined;
+  let status: HTMLElement | undefined, progress: HTMLProgressElement | undefined, phase: HTMLElement | undefined;
+  let activity: SourceActivity | undefined;
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
   let stream: SourceSession | undefined, view: PluginView | undefined, url = '', indexUrl = '', memory = 128;
@@ -27,8 +28,19 @@ export function activate(api: PluginApi) {
   const dropStream = () => { stream?.dispose(); stream = undefined; loadedAttribution = undefined; };
   const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
   applyPointSize();
-  const updateStatus = (text: string) => { statusText = text; if (status) status.textContent = text; };
-  const stop = () => { ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; };
+  const renderStatus = () => {
+    if (status) { status.textContent = statusText; status.setAttribute('aria-busy', String(!!activity)); }
+    if (progress) {
+      progress.hidden = !activity;
+      if (activity?.progress !== undefined) progress.value = Math.max(0, Math.min(1, activity.progress)); else progress.removeAttribute('value');
+    }
+    if (phase) {
+      phase.hidden = !activity;
+      phase.textContent = activity ? ({ reading: t('Reading data', 'Чтение данных'), loading: t('Loading data', 'Загрузка данных'), decoding: t('Decoding points', 'Декодирование точек') }[activity.phase] + (activity.target ? `: ${activity.target}` : '')) : '';
+    }
+  };
+  const updateStatus = (text: string, state?: SourceActivity) => { statusText = text; activity = state; renderStatus(); };
+  const stop = () => { ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; activity = undefined; renderStatus(); };
   const settings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
@@ -57,8 +69,12 @@ export function activate(api: PluginApi) {
     for (const entry of sources) { const option = document.createElement('option'); option.value = entry.id; option.textContent = t(...entry.name); sourceSelect.append(option); }
     sourceSelect.value = sourceId; sourceRow.append(t('Source', 'Источник'), sourceSelect); body.append(sourceRow);
     const sourceInfo = document.createElement('p'); sourceInfo.className = 'hint panel-note'; body.append(sourceInfo);
+    status = document.createElement('p'); status.className = 'hint panel-note'; status.setAttribute('role', 'status');
+    phase = document.createElement('p'); phase.className = 'hint panel-note';
+    progress = document.createElement('progress'); progress.max = 1; progress.setAttribute('aria-label', t('Data loading progress', 'Ход загрузки данных'));
+    body.append(status, phase, progress); renderStatus();
     const context = (): SourceContext => ({ cloud, workerUrl: new URL('worker.js', moduleBase), crs: selectedCrs(), memory,
-      report: (text, nextSpacing) => { updateStatus(text); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
+      report: (text, nextSpacing, state) => { updateStatus(text, state); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
     const begin = (session: SourceSession) => { stream = session; if (view) stream.setView(view, offsets); void stream.start(); };
     const note = document.createElement('p'); note.className = 'hint panel-note';
     note.textContent = t('Select the file CRS explicitly. British National Grid uses an approximate datum transform; height datum is unchanged. Set Z manually to match the scene (ground is zero without terrain).', 'Выберите систему координат файла. British National Grid: приближённое преобразование без сеток поправок. Система высот сохраняется. Смещением Z совместите облако со сценой (без рельефа земля на нуле).');
@@ -78,7 +94,7 @@ export function activate(api: PluginApi) {
     const loadFile = async (selected: File) => {
       stop(); dropStream(); const current = ticket;
       if (selected.size > MAX_BYTES) { updateStatus(t('File exceeds 64 MiB.', 'Файл превышает 64 МиБ.')); return; }
-      updateStatus(t('Reading file…', 'Чтение файла…'));
+      updateStatus(t('Reading file…', 'Чтение файла…'),{phase:'reading',target:selected.name});
       try {
         const sourceCrs = selectedCrs(), buffer = await selected.arrayBuffer();
         if (disposed || current !== ticket) return;
@@ -90,7 +106,7 @@ export function activate(api: PluginApi) {
           if (current !== ticket || disposed) return;
           const data = event.data;
           if (data.error) { updateStatus(data.error); stop(); }
-          else if (data.progress !== undefined) updateStatus(`${t('Decoding', 'Декодирование')}: ${Math.round(data.progress * 100)}%`);
+          else if (data.progress !== undefined) updateStatus(`${t('Decoding', 'Декодирование')}: ${Math.round(data.progress * 100)}%`,{phase:'decoding',target:selected.name,progress:data.progress});
           else {
             try {
               cloud.setData(data); cloud.setOffset(offsets); spacing = data.spacing; applyPointSize();
@@ -100,6 +116,7 @@ export function activate(api: PluginApi) {
             stop();
           }
         };
+        updateStatus(t('Decoding points…', 'Декодирование точек…'),{phase:'decoding',target:selected.name});
         worker.postMessage({ buffer, crs: sourceCrs }, [buffer]);
       } catch (error) { if (current === ticket) { updateStatus(String(error)); stop(); } }
     };
@@ -107,7 +124,7 @@ export function activate(api: PluginApi) {
       const files = [...(file.files ?? [])]; if (!files.length) return;
       if (source().kind !== 'tiles') { void loadFile(files[0]); return; }
       stop(); dropStream(); const current = ticket; download = new AbortController();
-      updateStatus(t('Reading tile headers…', 'Чтение заголовков тайлов…'));
+      updateStatus(t('Reading tile headers…', 'Чтение заголовков тайлов…'),{phase:'reading'});
       try {
         const ctx = context(), data = await localTiles(files, ctx.crs, download.signal);
         if (disposed || current !== ticket) return;
@@ -138,7 +155,7 @@ export function activate(api: PluginApi) {
     openIndex.onclick = async () => {
       indexUrl = indexInput.value.trim(); if (!indexUrl) return;
       stop(); dropStream(); const current = ticket; download = new AbortController();
-      updateStatus(t('Reading tile index…', 'Чтение индекса тайлов…'));
+      updateStatus(t('Reading tile index…', 'Чтение индекса тайлов…'),{phase:'loading'});
       try {
         const ctx = context(), data = await loadTileIndex(indexUrl, ctx.crs, download.signal);
         if (disposed || current !== ticket) return;
@@ -157,6 +174,10 @@ export function activate(api: PluginApi) {
       if (entry.attribution) sourceInfo.append(entry.attribution + ' ');
       if (entry.homepage) { const link = document.createElement('a'); link.href = entry.homepage; link.textContent = t('Source portal', 'Портал источника'); link.target = '_blank'; link.rel = 'noopener noreferrer'; sourceInfo.append(link); }
       if (loadedAttribution && loadedAttribution !== entry.attribution) sourceInfo.append(' ' + t('Loaded data: ', 'Загруженные данные: ') + loadedAttribution);
+      if (!stream && !worker && !download) updateStatus(entry.kind === 'tiles'
+        ? t('Waiting for tiles. Choose downloaded LAS/LAZ files or enter a tile-index URL. Selecting this profile does not start an automatic download.', 'Ожидание тайлов. Выберите скачанные LAS/LAZ-файлы или укажите URL индекса. Выбор этого профиля не запускает автоматическую загрузку.')
+        : entry.kind === 'copc' ? t('Enter a COPC URL and click Open COPC URL.', 'Укажите URL COPC и нажмите «Открыть COPC по URL».')
+        : t('Choose a LAS/LAZ file or open the Lamlash sample.', 'Выберите LAS/LAZ-файл или откройте пример Lamlash.'));
       customRow.hidden = crs !== 'custom';
     };
     sourceSelect.onchange = () => { sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); };
@@ -166,7 +187,7 @@ export function activate(api: PluginApi) {
     sample.onclick = async () => {
       stop(); dropStream(); const current = ticket;
       download = new AbortController();
-      updateStatus(t('Downloading Lamlash…', 'Загрузка Lamlash…'));
+      updateStatus(t('Downloading Lamlash…', 'Загрузка Lamlash…'),{phase:'loading',target:'Lamlash'});
       try {
         const response = await fetch(new URL('samples/lamlash-st-georges.laz', moduleBase), { signal: download.signal });
         if (!response.ok) throw new Error(`Lamlash: HTTP ${response.status}`);
@@ -201,8 +222,7 @@ export function activate(api: PluginApi) {
     button(t('Show extent', 'Показать область'), () => stream ? stream.fit() : cloud.fit());
     button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); stream?.pause(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
     button(t('Clear', 'Убрать точки'), () => { stop(); dropStream(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
-    status = document.createElement('p'); status.className = 'hint panel-note'; status.setAttribute('role', 'status'); status.textContent = statusText; body.append(status);
-    panel.onClose(() => { panel = undefined; status = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
+    panel.onClose(() => { panel = undefined; status = undefined; progress = undefined; phase = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
   }, settings);
   return () => { disposed = true; stop(); dropStream(); panel?.close(); };
 }

@@ -1,3 +1,4 @@
+import type { SourceActivity } from './sources/types';
 import { Copc } from 'copc';
 import type { PluginApi, PluginView } from './editor-api';
 import { readRange } from './range';
@@ -28,13 +29,13 @@ export class CopcStream {
   private clock = 0;
   private budget = 128;
   constructor(private url: string, private fallback: string, private cloud: Cloud, private workerUrl: URL,
-    private report: (message: string, spacing?: number) => void, memory: number) { this.budget = memory; }
+    private report: (message: string, spacing?: number, activity?: SourceActivity) => void, memory: number) { this.budget = memory; }
   async start() {
     if (this.starting || this.ready || this.disposed || !this.active) return;
     this.starting = true;
     const signal = this.abort.signal;
     try {
-      this.report('COPC: reading header…');
+      this.report('COPC: reading header…',undefined,{phase:'reading'});
       const copc = this.copc = await Copc.create((a, b) => readRange(this.url, a, b, signal));
       if (this.disposed || signal.aborted) return;
       if ((copc.wkt?.length ?? 0) > 65536 || !Number.isFinite(copc.info.spacing) || copc.info.spacing <= 0) throw new Error('Unsupported COPC metadata');
@@ -68,6 +69,7 @@ export class CopcStream {
   private async page(page: { pageOffset: number; pageLength: number }, signal = this.abort.signal) {
     if (this.metadata.has(page.pageOffset)) return;
     if (page.pageLength > 1024 * 1024) throw new Error('COPC hierarchy page exceeds metadata budget');
+    this.report('COPC: reading hierarchy…',undefined,{phase:'loading'});
     const data = await Copc.loadHierarchyPage((a, b) => readRange(this.url, a, b, signal), page);
     if (this.disposed || signal.aborted) return;
     const cost = page.pageLength + (Object.keys(data.nodes).length + Object.keys(data.pages).length) * 640;
@@ -144,11 +146,12 @@ export class CopcStream {
       const count = this.evict(capacity, wanted, next?.pointCount ?? 0);
       const shown = [...this.resident.values()].filter(v => wanted.has(v.node.key));
       const spacing = Math.min(...shown.map(v => v.spacing));
-      this.report(`COPC: ${shown.reduce((s, v) => s + v.node.pointCount, 0).toLocaleString()} points · ${shown.length} blocks · L${Math.max(0, ...shown.map(v => v.node.depth))} · ~${Math.ceil(32 + count * 96 / 1048576)} / ${this.budget} MiB${plan.limited ? ' · detail limited by budget' : ''}${next ? ' · loading…' : ''}`, Number.isFinite(spacing) ? spacing : undefined);
+      this.report(`COPC: ${shown.reduce((s, v) => s + v.node.pointCount, 0).toLocaleString()} points · ${shown.length} blocks · L${Math.max(0, ...shown.map(v => v.node.depth))} · ~${Math.ceil(32 + count * 96 / 1048576)} / ${this.budget} MiB${plan.limited ? ' · detail limited by budget' : ''}${next ? ' · loading…' : ''}`, Number.isFinite(spacing) ? spacing : undefined,next?{phase:'loading',target:next.key}:undefined);
       if (next) {
         try {
           if (next.pointCount * this.copc.header.pointDataRecordLength > 32 * 1048576) throw new Error('COPC node exceeds decoder memory reserve');
           const bytes = await readRange(this.url, next.pointDataOffset, next.pointDataOffset + next.pointDataLength, signal);
+          this.report(`COPC: decoding ${next.key}…`,undefined,{phase:'decoding',target:next.key});
           const data = await this.decode(next, bytes);
           if (this.disposed) return;
           const currentWanted = new Set(this.view ? selectNodes([...this.nodes.values()], this.view, this.offset, ratio, pointCapacity(this.budget)).selected.map(n => n.key) : []);

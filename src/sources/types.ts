@@ -1,4 +1,5 @@
 import type { PluginApi, PluginView } from '../editor-api';
+export interface SourceActivity { phase: 'reading' | 'loading' | 'decoding'; target?: string; progress?: number }
 export interface SourceSession {
   start(): Promise<void>;
   setView(view: PluginView, offset: [number, number, number]): void;
@@ -13,5 +14,5 @@ export interface SourceContext {
   workerUrl: URL;
   crs: string;
   memory: number;
-  report(message: string, spacing?: number): void;
+  report(message: string, spacing?: number, activity?: SourceActivity): void;
 }
