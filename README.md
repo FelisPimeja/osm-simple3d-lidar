@@ -4,10 +4,10 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 
 ## Install
 
-Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it.
+Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.6.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.6.1` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -104,9 +104,13 @@ For remote tiles, supply a direct JSON **Tile index URL**. Its server and tile s
 
 This is a schema example, not a CLSS endpoint or an actual tile. URLs resolve relative to the index. Bounds are `[minX,minY,minZ,maxX,maxY,maxZ]` in the declared CRS, and `bytes` must be the actual tile length. A CRS can also be a full PROJ/WKT definition; when omitted, the selected CRS is used. Incorrect or oversized indexes and downloads are rejected before bypassing the budget. Adding official CLSS discovery later requires a provider/index adapter, without a new editor rendering API.
 
+## Panel layout
+
+The COPC URL field and its Open button appear immediately below Source. Coordinate-system controls and the cloud memory budget are under **Settings**, collapsed by default. **ⓘ Source information** expands the source instructions, CRS caveats and COPC requirements. Both sections use the editor’s standard disclosure styling. Attribution and source links remain visible.
+
 ## Loading status
 
-The status and a native progress indicator appear near the top of the panel. Reading headers, loading files/blocks and decoding points are distinct phases; the active file or block is named. The bar is indeterminate when byte-level progress is unknown and uses a percentage when the decoder reports one. Completion, cancellation and errors hide it. Tile profiles initially say **Waiting for tiles**: selecting CLSS or LSS/ARSO does not automatically find/download a national dataset. Choose local files or supply a tile-index URL first.
+Loading status appears in the editor’s bottom status bar alongside API loading, using the same pulsing dot and colors. Reading, downloading and decoding details are available in the tooltip; reported percentages appear in the message. Completion briefly shows statistics and then hides, while errors remain visible. Collapsing the LiDAR panel keeps loading and status active; turning the layer off clears its status. LSS/ARSO loads the visible area automatically; CLSS still requires local files or a tile-index URL.
 
 ## Automatic LSS / ARSO loading (v0.6)
 

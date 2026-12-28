@@ -15,7 +15,9 @@ export function activate(api: PluginApi) {
   let panel: PluginPanel | undefined, worker: Worker | undefined, disposed = false, ticket = 0;
   let download: AbortController | undefined;
   let statusText = t('Open a small LAS/LAZ file (up to 64 MiB).', 'Откройте небольшой LAS/LAZ-файл (до 64 МиБ).');
-  let status: HTMLElement | undefined, progress: HTMLProgressElement | undefined, phase: HTMLElement | undefined;
+  if (!api.createStatusIndicator) throw new Error('LiDAR status support requires an updated editor. Reload the editor.');
+  const indicator = api.createStatusIndicator('LiDAR');
+  let visible = false;
   let activity: SourceActivity | undefined;
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
@@ -29,15 +31,10 @@ export function activate(api: PluginApi) {
   const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
   applyPointSize();
   const renderStatus = () => {
-    if (status) { status.textContent = statusText; status.setAttribute('aria-busy', String(!!activity)); }
-    if (progress) {
-      progress.hidden = !activity;
-      if (activity?.progress !== undefined) progress.value = Math.max(0, Math.min(1, activity.progress)); else progress.removeAttribute('value');
-    }
-    if (phase) {
-      phase.hidden = !activity;
-      phase.textContent = activity ? ({ reading: t('Reading data', 'Чтение данных'), loading: t('Loading data', 'Загрузка данных'), decoding: t('Decoding points', 'Декодирование точек') }[activity.phase] + (activity.target ? `: ${activity.target}` : '')) : '';
-    }
+    if (!visible || disposed) { indicator.clear(); return; }
+    const detail = activity ? ({ reading: t('Reading data', 'Чтение данных'), loading: t('Loading data', 'Загрузка данных'), decoding: t('Decoding points', 'Декодирование точек') }[activity.phase] + (activity.target ? `: ${activity.target}` : '') + '\n' + statusText) : statusText;
+    const error = /(?:Error:|Failed|HTTP \d|Unknown coordinate|exceeds|Truncated|Invalid|Unsupported)/i.test(statusText);
+    indicator.set({ text: statusText, state: error ? 'error' : activity ? 'loading' : /points|точек|cancelled|отменена|removed|удалено/i.test(statusText) ? 'ready' : 'idle', detail });
   };
   const updateStatus = (text: string, state?: SourceActivity) => { statusText = text; activity = state; renderStatus(); };
   const stop = () => { ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; activity = undefined; renderStatus(); };
@@ -49,7 +46,7 @@ export function activate(api: PluginApi) {
   let terrainPrompt: HTMLElement | undefined;
   api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
   const toggle = api.addOverlayToggle('lidar', t('LiDAR points (prototype)', 'Точки LiDAR (прототип)'), t('Open LAS/LAZ and adjust its position', 'Открыть LAS/LAZ и настроить положение'), on => {
-    cloud.setVisible(on);
+    visible = on; cloud.setVisible(on); renderStatus();
     if (!on) { stream?.pause(); panel?.close(); return; }
     stream?.resume();
     if (panel) return;
@@ -68,27 +65,28 @@ export function activate(api: PluginApi) {
     const sourceSelect = document.createElement('select'); sourceSelect.setAttribute('aria-label', t('LiDAR source', 'Источник LiDAR'));
     for (const entry of sources) { const option = document.createElement('option'); option.value = entry.id; option.textContent = t(...entry.name); sourceSelect.append(option); }
     sourceSelect.value = sourceId; sourceRow.append(t('Source', 'Источник'), sourceSelect); body.append(sourceRow);
+    const info = document.createElement('details'); info.className = 'all-tags';
+    const infoSummary = document.createElement('summary'); infoSummary.textContent = t('ⓘ Source information', 'ⓘ Об источнике'); info.append(infoSummary);
+    const sourceDescription = document.createElement('p'); sourceDescription.className = 'hint panel-note'; info.append(sourceDescription);
     const sourceInfo = document.createElement('p'); sourceInfo.className = 'hint panel-note'; body.append(sourceInfo);
-    status = document.createElement('p'); status.className = 'hint panel-note'; status.setAttribute('role', 'status');
-    phase = document.createElement('p'); phase.className = 'hint panel-note';
-    progress = document.createElement('progress'); progress.max = 1; progress.setAttribute('aria-label', t('Data loading progress', 'Ход загрузки данных'));
-    body.append(status, phase, progress); renderStatus();
+    const advanced = document.createElement('details'); advanced.className = 'all-tags';
+    const advancedSummary = document.createElement('summary'); advancedSummary.textContent = t('Settings', 'Настройки'); advanced.append(advancedSummary);
     const context = (): SourceContext => ({ cloud, workerUrl: new URL('worker.js', moduleBase), crs: selectedCrs(), memory,
       report: (text, nextSpacing, state) => { updateStatus(text, state); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
     const begin = (session: SourceSession) => { stream = session; if (view) stream.setView(view, offsets); void stream.start(); };
     const note = document.createElement('p'); note.className = 'hint panel-note';
     note.textContent = t('Select the file CRS explicitly. British National Grid uses an approximate datum transform; height datum is unchanged. Set Z manually to match the scene (ground is zero without terrain).', 'Выберите систему координат файла. British National Grid: приближённое преобразование без сеток поправок. Система высот сохраняется. Смещением Z совместите облако со сценой (без рельефа земля на нуле).');
-    body.append(note);
+    info.append(note);
     const select = document.createElement('select');
     for (const [value, label] of [...coordinateSystems.map(c => [c.id, c.name]), ['custom', t('Custom PROJ / WKT', 'Свой PROJ / WKT')]]) {
       const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
     }
     select.setAttribute('aria-label', t('File coordinate system', 'Система координат файла'));
     select.value = crs;
-    const crsRow = document.createElement('label'); crsRow.className = 'server-line'; crsRow.append(t('Coordinates', 'Координаты'), select); body.append(crsRow);
+    const crsRow = document.createElement('label'); crsRow.className = 'server-line'; crsRow.append(t('Coordinates', 'Координаты'), select); advanced.append(crsRow);
     const customRow = document.createElement('label'); customRow.className = 'server-line';
     const customInput = document.createElement('textarea'); customInput.rows = 3; customInput.value = customCrs; customInput.maxLength = 65536; customInput.setAttribute('aria-label', t('Custom coordinate system', 'Своя система координат'));
-    customInput.oninput = () => { customCrs = customInput.value; }; customRow.append(t('PROJ / WKT', 'PROJ / WKT'), customInput); customRow.hidden = crs !== 'custom'; body.append(customRow);
+    customInput.oninput = () => { customCrs = customInput.value; }; customRow.append(t('PROJ / WKT', 'PROJ / WKT'), customInput); customRow.hidden = crs !== 'custom'; advanced.append(customRow);
     select.onchange = () => { crs = select.value; customRow.hidden = crs !== 'custom'; };
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.las,.laz'; file.setAttribute('aria-label', t('LAS/LAZ file', 'Файл LAS/LAZ'));
     const loadFile = async (selected: File) => {
@@ -138,15 +136,15 @@ export function activate(api: PluginApi) {
     const memoryRow = document.createElement('label'); memoryRow.className = 'server-line';
     const memoryInput = document.createElement('input'); memoryInput.type = 'number'; memoryInput.min = '64'; memoryInput.max = '512'; memoryInput.step = '32'; memoryInput.value = String(memory); memoryInput.setAttribute('aria-label', 'COPC memory (MiB)');
     memoryInput.onchange = () => { if (!Number.isFinite(memoryInput.valueAsNumber)) return; memory = Math.max(64, Math.min(512, memoryInput.valueAsNumber)); memoryInput.value = String(memory); stream?.setBudget(memory); };
-    memoryRow.append(t('Cloud memory (MiB)', 'Память облака (МиБ)'), memoryInput); body.append(memoryRow);
+    memoryRow.append(t('Cloud memory (MiB)', 'Память облака (МиБ)'), memoryInput); advanced.append(memoryRow);
     const remoteActions = document.createElement('div'); remoteActions.className = 'panel-actions';
     const loadUrl = document.createElement('button'); loadUrl.textContent = t('Open COPC URL', 'Открыть COPC по URL');
     loadUrl.onclick = () => {
       url = urlInput.value.trim(); if (!url) return;
       try { const ctx = context(); stop(); dropStream(); begin(openSource({ kind: 'copc', url }, ctx)); } catch (e) { updateStatus(String(e)); }
     };
-    remoteActions.append(loadUrl); body.append(remoteActions);
-    const remoteHint = document.createElement('p'); remoteHint.className = 'hint panel-note'; remoteHint.textContent = t('COPC requires HTTP Range and CORS. CRS is read from the file; the selected CRS is a fallback. The memory budget estimates cloud buffers and decoder reserve, excluding the map. Detailed points load as you zoom in.', 'COPC требует HTTP Range и CORS. Система координат берётся из файла, выбранная выше — запасной вариант. Бюджет оценивает буферы облака и резерв декодера, без памяти карты. При приближении загружаются более детальные уровни.'); body.append(remoteHint);
+    remoteActions.append(loadUrl); sourceRow.after(urlRow, remoteActions);
+    const remoteHint = document.createElement('p'); remoteHint.className = 'hint panel-note'; remoteHint.textContent = t('COPC requires HTTP Range and CORS. CRS is read from the file; the selected CRS is a fallback. The memory budget estimates cloud buffers and decoder reserve, excluding the map. Detailed points load as you zoom in.', 'COPC требует HTTP Range и CORS. Система координат берётся из файла, выбранная выше — запасной вариант. Бюджет оценивает буферы облака и резерв декодера, без памяти карты. При приближении загружаются более детальные уровни.'); info.append(remoteHint);
     const indexRow = document.createElement('label'); indexRow.className = 'server-line';
     const indexInput = document.createElement('input'); indexInput.type = 'url'; indexInput.value = indexUrl; indexInput.placeholder = 'https://…/tiles.json'; indexInput.setAttribute('aria-label', t('Tile index URL', 'URL индекса тайлов'));
     indexRow.append(t('Tile index URL', 'URL индекса тайлов'), indexInput); body.append(indexRow);
@@ -178,13 +176,15 @@ export function activate(api: PluginApi) {
       indexRow.hidden = indexActions.hidden = entry.kind !== 'tiles';
       automaticActions.hidden = !entry.automaticIndex;
       memoryRow.hidden = entry.kind === 'file'; sourceInfo.replaceChildren();
-      if (entry.description) sourceInfo.append(t(...entry.description) + ' ');
+      sourceDescription.textContent = entry.description ? t(...entry.description) : entry.kind === 'copc' ? t('Enter a COPC URL and click Open COPC URL.', 'Укажите URL COPC и нажмите «Открыть COPC по URL».') : '';
+      sourceDescription.hidden = !sourceDescription.textContent;
       if (entry.attribution) sourceInfo.append(entry.attribution + ' ');
       if (entry.homepage) { const link = document.createElement('a'); link.href = entry.homepage; link.textContent = t('Source portal', 'Портал источника'); link.target = '_blank'; link.rel = 'noopener noreferrer'; sourceInfo.append(link); }
       if (loadedAttribution && loadedAttribution !== entry.attribution) sourceInfo.append(' ' + t('Loaded data: ', 'Загруженные данные: ') + loadedAttribution);
+      sourceInfo.hidden = !sourceInfo.textContent;
       if (!stream && !worker && !download) updateStatus(entry.kind === 'tiles'
         ? entry.automaticIndex ? t('Choose automatic loading for the visible area, or open local files.', 'Включите автоматическую загрузку видимой области или откройте локальные файлы.') : t('Waiting for tiles. Choose downloaded LAS/LAZ files or enter a tile-index URL. Selecting this profile does not start an automatic download.', 'Ожидание тайлов. Выберите скачанные LAS/LAZ-файлы или укажите URL индекса. Выбор этого профиля не запускает автоматическую загрузку.')
-        : entry.kind === 'copc' ? t('Enter a COPC URL and click Open COPC URL.', 'Укажите URL COPC и нажмите «Открыть COPC по URL».')
+        : entry.kind === 'copc' ? t('COPC: ready to open URL.', 'COPC: готов к открытию URL.')
         : t('Choose a LAS/LAZ file or open the Lamlash sample.', 'Выберите LAS/LAZ-файл или откройте пример Lamlash.'));
       customRow.hidden = crs !== 'custom';
     };
@@ -225,12 +225,13 @@ export function activate(api: PluginApi) {
     const manualSize = addNumber(t('Point size (px)', 'Размер точек (пкс)'), size, 1, n => { size = Math.max(1, Math.min(20, n)); applyPointSize(); });
     manualSize.input.min = '1'; manualSize.input.max = '20'; manualSize.row.hidden = automatic;
     sizingMode.onchange = () => { automatic = sizingMode.value === 'auto'; manualSize.row.hidden = automatic; applyPointSize(); };
+    body.append(advanced, info);
     const buttons = document.createElement('div'); buttons.className = 'panel-actions'; body.append(buttons);
     const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = click; buttons.append(b); };
     button(t('Show extent', 'Показать область'), () => stream ? stream.fit() : cloud.fit());
     button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); stream?.pause(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
     button(t('Clear', 'Убрать точки'), () => { stop(); dropStream(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
-    panel.onClose(() => { panel = undefined; status = undefined; progress = undefined; phase = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
+    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
   }, settings);
-  return () => { disposed = true; stop(); dropStream(); panel?.close(); };
+  return () => { disposed = true; indicator.clear(); stop(); dropStream(); panel?.close(); };
 }

@@ -8,6 +8,10 @@ export interface PluginPanel {
 }
 export interface PluginApi {
   lang: string;
+  createStatusIndicator(name: string): {
+    set(message: { text: string; state?: 'loading' | 'ready' | 'idle' | 'error'; detail?: string }): void;
+    clear(): void;
+  };
   onViewChange(cb: (view: PluginView) => void): void;
   addPointCloudOverlay(): {
     setData(data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array }): void;
