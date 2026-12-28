@@ -6,4 +6,7 @@ The plugin distribution bundles software from:
 - [Proj4js](https://github.com/proj4js/proj4js), with its bundled projection support. Licence and author notices: `licenses/proj4js.md`.
 - [mgrs](https://github.com/proj4js/mgrs) and [wkt-parser](https://github.com/proj4js/wkt-parser), used by Proj4js. Notices: `licenses/mgrs.md` and `licenses/wkt-parser.md`.
 
+- [copc.js](https://github.com/connormanning/copc.js), COPC metadata and LAS record parsing: `licenses/copc.txt`.
+- [laz-perf](https://github.com/hobuinc/laz-perf), COPC chunk decompression and WASM: `licenses/laz-perf.txt` (Apache-2.0).
+
 The Lamlash point cloud is data, separately licensed under OGL v3.0. Its source, attribution, crop bounds and reproduction instructions are in `public/samples/README.md` and copied into `dist/samples/README.md`.

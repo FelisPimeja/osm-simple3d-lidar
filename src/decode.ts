@@ -23,7 +23,7 @@ export function inspectLas(buffer: ArrayBuffer) {
 }
 
 /** Project in float64, then subtract a local origin before converting to float32. */
-export function projectPoints(source: ArrayLike<number>, crs: string) {
+export function projectPoints(source: ArrayLike<number>, crs: string, zScale = 1) {
   const projection = proj4(crs, 'EPSG:4326');
   const first = projection.forward([source[0], source[1]]);
   const mercator = (lng: number, lat: number) => {
@@ -34,10 +34,10 @@ export function projectPoints(source: ArrayLike<number>, crs: string) {
   // Match MapLibre's mean Earth radius (not EPSG:3857's semi-major axis).
   const scale = 1 / (2 * Math.PI * 6371008.8 * Math.cos(first[1] * Math.PI / 180));
   const positions = new Float32Array(source.length);
-  const z = source[2];
+  const z = source[2] * zScale;
   for (let i = 0; i < source.length; i += 3) {
     const ll = projection.forward([source[i], source[i + 1]]), [x, y] = mercator(ll[0], ll[1]);
-    positions[i] = (x - ox) / scale; positions[i + 1] = (oy - y) / scale; positions[i + 2] = source[i + 2] - z;
+    positions[i] = (x - ox) / scale; positions[i + 1] = (oy - y) / scale; positions[i + 2] = source[i + 2] * zScale - z;
     if (!Number.isFinite(positions[i + 2])) throw new Error('Invalid height');
   }
   return { origin: [first[0], first[1], z] as [number, number, number], positions };

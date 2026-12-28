@@ -1,0 +1,166 @@
+import { Copc } from 'copc';
+import type { PluginApi, PluginView } from './editor-api';
+import { readRange } from './range';
+import { nodeCorners, pointCapacity, projector, screenBox, selectNodes, type Bounds3, type StreamNode, type PageNode } from './copc-plan';
+type Decoded = { origin: [number, number, number]; positions: Float32Array; colors: Uint8Array; spacing: number };
+type Cloud = ReturnType<PluginApi['addPointCloudOverlay']>;
+/** Single-flight decoder, bounded metadata and LRU of independently disposable GPU blocks. */
+export class CopcStream {
+  private abort = new AbortController();
+  private worker?: Worker;
+  private view?: PluginView;
+  private offset: [number, number, number] = [0, 0, 0];
+  private timer?: ReturnType<typeof setTimeout>;
+  private active = true;
+  private disposed = false;
+  private busy = false;
+  private copc?: Awaited<ReturnType<typeof Copc.create>>;
+  private project?: ReturnType<typeof projector>;
+  private nodes = new Map<string, StreamNode>();
+  private pages = new Map<string, PageNode>();
+  private metadata = new Map<number, { data: Awaited<ReturnType<typeof Copc.loadHierarchyPage>>; bytes: number; used: number }>();
+  private ready = false;
+  private starting = false;
+  private resident = new Map<string, { node: StreamNode; used: number; spacing: number }>();
+  private failed = new Set<string>();
+  private pageAttempts = new Set<number>();
+  private bounds?: [number, number, number, number];
+  private clock = 0;
+  private budget = 128;
+  constructor(private url: string, private fallback: string, private cloud: Cloud, private workerUrl: URL,
+    private report: (message: string, spacing?: number) => void, memory: number) { this.budget = memory; }
+  async start() {
+    if (this.starting || this.ready || this.disposed || !this.active) return;
+    this.starting = true;
+    const signal = this.abort.signal;
+    try {
+      this.report('COPC: reading header…');
+      const copc = this.copc = await Copc.create((a, b) => readRange(this.url, a, b, signal));
+      if (this.disposed || signal.aborted) return;
+      if ((copc.wkt?.length ?? 0) > 65536 || !Number.isFinite(copc.info.spacing) || copc.info.spacing <= 0) throw new Error('Unsupported COPC metadata');
+      this.project = projector(copc.wkt || this.fallback);
+      const corners = nodeCorners('0-0-0-0', copc.info.cube as Bounds3, [...copc.header.min, ...copc.header.max] as Bounds3, this.project);
+      const lngs: number[] = [], lats: number[] = [];
+      for (let i = 0; i < corners.length; i += 4) { lngs.push(corners[i] * 360 - 180); lats.push(Math.atan(Math.sinh(Math.PI * (1 - 2 * corners[i + 1]))) * 180 / Math.PI); }
+      this.bounds = [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
+      await this.page(copc.info.rootHierarchyPage, signal);
+      if (this.disposed || signal.aborted) return;
+      this.ready = true; this.cloud.clear(); this.fit(); this.schedule();
+    } catch (e) { if (!this.disposed && !signal.aborted) this.report(String(e)); } finally { this.starting = false; if (signal.aborted && this.active && !this.disposed) void this.start(); }
+  }
+  setView(view: PluginView, offset: [number, number, number]) { this.view = view; this.offset = [...offset]; this.pageAttempts.clear(); this.schedule(); }
+  setBudget(value: number) {
+    if (!Number.isFinite(value)) return;
+    this.budget = Math.max(64, Math.min(512, value));
+    if (this.view && this.copc) {
+      const ratio = this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]);
+      const wanted = new Set(selectNodes([...this.nodes.values()], this.view, this.offset, ratio, pointCapacity(this.budget)).selected.map(n => n.key));
+      for (const key of this.resident.keys()) this.cloud.setChunkVisible(key, wanted.has(key));
+      this.evict(pointCapacity(this.budget), wanted);
+    }
+    this.schedule();
+  }
+  pause() { this.active = false; clearTimeout(this.timer); this.abort.abort(); }
+  resume() { if (this.disposed) return; this.active = true; if (this.abort.signal.aborted) this.abort = new AbortController(); this.failed.clear(); if (!this.ready) void this.start(); else this.schedule(); }
+  fit() { if (this.bounds) this.cloud.fit(this.bounds); }
+  dispose() { this.disposed = true; this.pause(); this.worker?.terminate(); for (const key of this.resident.keys()) this.cloud.removeChunk(key); this.resident.clear(); this.nodes.clear(); this.pages.clear(); this.metadata.clear(); this.pageAttempts.clear(); }
+  private schedule() { clearTimeout(this.timer); if (this.active && !this.disposed) this.timer = setTimeout(() => void this.pump(), 150); }
+  private async page(page: { pageOffset: number; pageLength: number }, signal = this.abort.signal) {
+    if (this.metadata.has(page.pageOffset)) return;
+    if (page.pageLength > 1024 * 1024) throw new Error('COPC hierarchy page exceeds metadata budget');
+    const data = await Copc.loadHierarchyPage((a, b) => readRange(this.url, a, b, signal), page);
+    if (this.disposed || signal.aborted) return;
+    const cost = page.pageLength + (Object.keys(data.nodes).length + Object.keys(data.pages).length) * 640;
+    if (cost > 6 * 1048576) throw new Error('COPC hierarchy page exceeds metadata budget');
+    this.metadata.set(page.pageOffset, { data, bytes: cost, used: ++this.clock });
+    // Keep the new page's ancestry; evict other hierarchy branches before their metadata grows.
+    const protectedPages = new Set<number>([page.pageOffset]);
+    const seen = new Set<number>();
+    const protect = (offset: number): boolean => {
+      if (seen.has(offset)) return false; seen.add(offset);
+      if (offset === page.pageOffset) return true;
+      const record = this.metadata.get(offset);
+      if (record && Object.values(record.data.pages).some(p => p && protect(p.pageOffset))) { protectedPages.add(offset); return true; }
+      return false;
+    };
+    const root = this.copc!.info.rootHierarchyPage.pageOffset;
+    protect(root); protectedPages.add(root);
+    let total = [...this.metadata.values()].reduce((sum, p) => sum + p.bytes, 0);
+    for (const [offset, record] of [...this.metadata].sort((a, b) => a[1].used - b[1].used)) {
+      if (total <= 8 * 1048576) break;
+      if (protectedPages.has(offset)) continue;
+      this.metadata.delete(offset); total -= record.bytes;
+    }
+    if (total > 8 * 1048576) { this.metadata.delete(page.pageOffset); throw new Error('COPC hierarchy ancestry exceeds metadata budget'); }
+    this.nodes.clear(); this.pages.clear();
+    const c = this.copc!, bounds = [...c.header.min, ...c.header.max] as Bounds3, visited = new Set<number>();
+    const visit = (offset: number) => {
+      if (visited.has(offset)) throw new Error('Cyclic COPC hierarchy');
+      visited.add(offset);
+      const record = this.metadata.get(offset); if (!record) return;
+      for (const [key, node] of Object.entries(record.data.nodes)) if (node) {
+        if (!Number.isSafeInteger(node.pointCount) || node.pointCount < 0) throw new Error('Invalid COPC point count');
+        this.nodes.set(key, { ...node, key, depth: Number(key.split('-')[0]), corners: nodeCorners(key, c.info.cube as Bounds3, bounds, this.project!) });
+      }
+      for (const [key, child] of Object.entries(record.data.pages)) if (child) {
+        if (this.metadata.has(child.pageOffset)) visit(child.pageOffset);
+        else this.pages.set(key, { ...child, key, corners: nodeCorners(key, c.info.cube as Bounds3, bounds, this.project!) });
+      }
+    };
+    visit(root);
+    for (const offset of this.metadata.keys()) if (!visited.has(offset)) this.metadata.delete(offset);
+  }
+
+  private decode(node: StreamNode, buffer: Uint8Array): Promise<Decoded> {
+    if (!this.worker) {
+      const blob = URL.createObjectURL(new Blob([`import ${JSON.stringify(this.workerUrl.href)};`], { type: 'text/javascript' }));
+      try { this.worker = new Worker(blob, { type: 'module' }); } finally { URL.revokeObjectURL(blob); }
+    }
+    return new Promise((resolve, reject) => {
+      this.worker!.onerror = e => reject(new Error(e.message));
+      this.worker!.onmessage = e => e.data.error ? reject(new Error(e.data.error)) : resolve(e.data);
+      this.worker!.postMessage({ kind: 'copc-node', buffer: buffer.buffer, node, header: this.copc!.header, crs: this.copc!.wkt || this.fallback, zScale: this.project!.zScale }, [buffer.buffer]);
+    });
+  }
+  private evict(capacity: number, wanted: Set<string>, incoming = 0) {
+    let count = [...this.resident.values()].reduce((s, v) => s + v.node.pointCount, 0);
+    for (const [key, item] of [...this.resident].sort((a, b) => a[1].used - b[1].used)) {
+      if (count + incoming <= capacity && this.resident.size + (incoming ? 1 : 0) <= 128) break;
+      if (wanted.has(key)) continue;
+      this.cloud.removeChunk(key); this.resident.delete(key); count -= item.node.pointCount;
+    }
+    return count;
+  }
+  private async pump() {
+    if (this.busy || !this.active || this.disposed || !this.view || !this.ready || !this.copc || !this.project) return;
+    this.busy = true;
+    const signal = this.abort.signal;
+    try {
+      const capacity = pointCapacity(this.budget), ratio = this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]);
+      const plan = selectNodes([...this.nodes.values()], this.view, this.offset, ratio, capacity);
+      const wanted = new Set(plan.selected.map(n => n.key));
+      for (const [key, item] of this.resident) { this.cloud.setChunkVisible(key, wanted.has(key)); if (wanted.has(key)) item.used = ++this.clock; }
+      const next = plan.selected.find(n => !this.resident.has(n.key) && !this.failed.has(n.key));
+      const count = this.evict(capacity, wanted, next?.pointCount ?? 0);
+      const shown = [...this.resident.values()].filter(v => wanted.has(v.node.key));
+      const spacing = Math.min(...shown.map(v => v.spacing));
+      this.report(`COPC: ${shown.reduce((s, v) => s + v.node.pointCount, 0).toLocaleString()} points · ${shown.length} blocks · L${Math.max(0, ...shown.map(v => v.node.depth))} · ~${Math.ceil(32 + count * 96 / 1048576)} / ${this.budget} MiB${plan.limited ? ' · detail limited by budget' : ''}${next ? ' · loading…' : ''}`, Number.isFinite(spacing) ? spacing : undefined);
+      if (next) {
+        try {
+          if (next.pointCount * this.copc.header.pointDataRecordLength > 32 * 1048576) throw new Error('COPC node exceeds decoder memory reserve');
+          const bytes = await readRange(this.url, next.pointDataOffset, next.pointDataOffset + next.pointDataLength, signal);
+          const data = await this.decode(next, bytes);
+          if (this.disposed) return;
+          const currentWanted = new Set(this.view ? selectNodes([...this.nodes.values()], this.view, this.offset, ratio, pointCapacity(this.budget)).selected.map(n => n.key) : []);
+          const stillWanted = !signal.aborted && this.active && currentWanted.has(next.key);
+          if (!stillWanted) { this.schedule(); return; }
+          this.evict(pointCapacity(this.budget), currentWanted, next.pointCount);
+          this.cloud.setChunk(next.key, data); this.resident.set(next.key, { node: next, used: ++this.clock, spacing: data.spacing });
+        } catch (e) { if (!signal.aborted) { if (this.failed.size >= 256) this.failed.clear(); this.failed.add(next.key); this.report(`${next.key}: ${String(e)}`); return; } }
+        this.schedule(); return;
+      }
+      const page = [...this.pages.values()].find(p => !this.failed.has(p.key) && !this.pageAttempts.has(p.pageOffset) && this.pageAttempts.size < 512 && (() => { const s = screenBox(p.corners, this.view!, this.offset); return s && s.pixels * ratio * 2 >= 2; })());
+      if (page) { this.pageAttempts.add(page.pageOffset); try { await this.page(page, signal); } catch (e) { if (!signal.aborted) { if (this.failed.size >= 256) this.failed.clear(); this.failed.add(page.key); this.report(String(e)); return; } } this.schedule(); }
+    } finally { this.busy = false; if (signal.aborted && this.active && !this.disposed) this.schedule(); }
+  }
+}

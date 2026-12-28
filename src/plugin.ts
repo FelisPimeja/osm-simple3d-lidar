@@ -1,4 +1,5 @@
-import type { PluginApi, PluginPanel } from './editor-api';
+import { CopcStream } from './copc-stream';
+import type { PluginView, PluginApi, PluginPanel } from './editor-api';
 import { MAX_BYTES } from './limits';
 
 /** Deliberately small, view-only prototype. No editing or automatic alignment. */
@@ -13,6 +14,10 @@ export function activate(api: PluginApi) {
   let status: HTMLElement | undefined;
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
+  let stream: CopcStream | undefined, view: PluginView | undefined, url = '', memory = 128;
+  if (!api.onViewChange || !cloud.setChunk) throw new Error('COPC support requires an updated editor. Reload the editor.');
+  api.onViewChange(v => { view = v; stream?.setView(v, offsets); });
+  const dropStream = () => { stream?.dispose(); stream = undefined; };
   const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
   applyPointSize();
   const updateStatus = (text: string) => { statusText = text; if (status) status.textContent = text; };
@@ -20,13 +25,14 @@ export function activate(api: PluginApi) {
   const settings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
-    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); },
+    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); if (view) stream?.setView(view, offsets); },
   });
   let terrainPrompt: HTMLElement | undefined;
   api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
   const toggle = api.addOverlayToggle('lidar', t('LiDAR points (prototype)', 'Точки LiDAR (прототип)'), t('Open LAS/LAZ and adjust its position', 'Открыть LAS/LAZ и настроить положение'), on => {
     cloud.setVisible(on);
-    if (!on) { panel?.close(); return; }
+    if (!on) { stream?.pause(); panel?.close(); return; }
+    stream?.resume();
     if (panel) return;
     panel = api.openPanel(t('LiDAR points', 'Точки LiDAR'), { dock: 'right' });
     const body = panel.body;
@@ -51,7 +57,7 @@ export function activate(api: PluginApi) {
     const crsRow = document.createElement('label'); crsRow.className = 'server-line'; crsRow.append(t('Coordinates', 'Координаты'), select); body.append(crsRow);
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.las,.laz'; file.setAttribute('aria-label', t('LAS/LAZ file', 'Файл LAS/LAZ'));
     const loadFile = async (selected: File) => {
-      stop(); const current = ticket;
+      stop(); dropStream(); const current = ticket;
       if (selected.size > MAX_BYTES) { updateStatus(t('File exceeds 64 MiB.', 'Файл превышает 64 МиБ.')); return; }
       updateStatus(t('Reading file…', 'Чтение файла…'));
       try {
@@ -80,10 +86,28 @@ export function activate(api: PluginApi) {
     };
     file.onchange = () => { const selected = file.files?.[0]; if (selected) void loadFile(selected); };
     body.append(file);
+    const urlRow = document.createElement('label'); urlRow.className = 'server-line';
+    const urlInput = document.createElement('input'); urlInput.type = 'url'; urlInput.placeholder = 'https://…/cloud.copc.laz'; urlInput.value = url; urlInput.setAttribute('aria-label', 'COPC URL');
+    urlRow.append('COPC URL', urlInput); body.append(urlRow);
+    const memoryRow = document.createElement('label'); memoryRow.className = 'server-line';
+    const memoryInput = document.createElement('input'); memoryInput.type = 'number'; memoryInput.min = '64'; memoryInput.max = '512'; memoryInput.step = '32'; memoryInput.value = String(memory); memoryInput.setAttribute('aria-label', 'COPC memory (MiB)');
+    memoryInput.onchange = () => { if (!Number.isFinite(memoryInput.valueAsNumber)) return; memory = Math.max(64, Math.min(512, memoryInput.valueAsNumber)); memoryInput.value = String(memory); stream?.setBudget(memory); };
+    memoryRow.append(t('Cloud memory (MiB)', 'Память облака (МиБ)'), memoryInput); body.append(memoryRow);
+    const remoteActions = document.createElement('div'); remoteActions.className = 'panel-actions';
+    const loadUrl = document.createElement('button'); loadUrl.textContent = t('Open COPC URL', 'Открыть COPC по URL');
+    loadUrl.onclick = () => {
+      url = urlInput.value.trim(); if (!url) return;
+      stop(); dropStream();
+      stream = new CopcStream(url, crs, cloud, new URL('worker.js', moduleBase), (text, nextSpacing) => { updateStatus(text); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } }, memory);
+      if (view) stream.setView(view, offsets);
+      void stream.start();
+    };
+    remoteActions.append(loadUrl); body.append(remoteActions);
+    const remoteHint = document.createElement('p'); remoteHint.className = 'hint panel-note'; remoteHint.textContent = t('COPC requires HTTP Range and CORS. CRS is read from the file; the selected CRS is a fallback. The memory budget estimates cloud buffers and decoder reserve, excluding the map. Detailed points load as you zoom in.', 'COPC требует HTTP Range и CORS. Система координат берётся из файла, выбранная выше — запасной вариант. Бюджет оценивает буферы облака и резерв декодера, без памяти карты. При приближении загружаются более детальные уровни.'); body.append(remoteHint);
     const sample = document.createElement('button');
     sample.textContent = t('Open Lamlash sample (3.7 MiB)', 'Открыть пример Lamlash (3,7 МиБ)');
     sample.onclick = async () => {
-      stop(); const current = ticket;
+      stop(); dropStream(); const current = ticket;
       download = new AbortController();
       updateStatus(t('Downloading Lamlash…', 'Загрузка Lamlash…'));
       try {
@@ -117,11 +141,11 @@ export function activate(api: PluginApi) {
     sizingMode.onchange = () => { automatic = sizingMode.value === 'auto'; manualSize.row.hidden = automatic; applyPointSize(); };
     const buttons = document.createElement('div'); buttons.className = 'panel-actions'; body.append(buttons);
     const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = click; buttons.append(b); };
-    button(t('Show extent', 'Показать область'), () => cloud.fit());
-    button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
-    button(t('Clear', 'Убрать точки'), () => { stop(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
+    button(t('Show extent', 'Показать область'), () => stream ? stream.fit() : cloud.fit());
+    button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); stream?.pause(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
+    button(t('Clear', 'Убрать точки'), () => { stop(); dropStream(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
     status = document.createElement('p'); status.className = 'hint panel-note'; status.setAttribute('role', 'status'); status.textContent = statusText; body.append(status);
     panel.onClose(() => { panel = undefined; status = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
   }, settings);
-  return () => { disposed = true; stop(); panel?.close(); };
+  return () => { disposed = true; stop(); dropStream(); panel?.close(); };
 }

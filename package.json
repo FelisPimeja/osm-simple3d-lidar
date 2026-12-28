@@ -1,10 +1,10 @@
 {
   "name": "osm-simple3d-lidar",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "ISC",
-  "description": "View-only LAS/LAZ point-cloud plugin for OSM Simple 3D Editor",
+  "description": "View LAS/LAZ and stream COPC by URL with camera-driven detail, bounded memory and manual XYZ offsets. View only.",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "npm run build && node --test scripts/*.test.mjs",
@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@loaders.gl/las": "^4.5.5",
+    "copc": "^0.0.9",
+    "laz-perf": "^0.0.7",
     "proj4": "^2.23.1"
   },
   "devDependencies": {

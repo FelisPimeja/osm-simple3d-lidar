@@ -1,3 +1,4 @@
+export interface PluginView { matrix: number[]; width: number; height: number; zoom: number }
 /** The small API 1 surface consumed by this plugin; no editor runtime dependency. */
 export interface PluginPanel {
   body: HTMLElement;
@@ -7,13 +8,17 @@ export interface PluginPanel {
 }
 export interface PluginApi {
   lang: string;
+  onViewChange(cb: (view: PluginView) => void): void;
   addPointCloudOverlay(): {
     setData(data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array }): void;
+    setChunk(id: string, data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array }): void;
+    removeChunk(id: string): void;
+    setChunkVisible(id: string, on: boolean): void;
     setOffset(offset: [number, number, number]): void;
     setPointSize(size: number | { mode: 'adaptive'; diameter: number; minPixels?: number; maxPixels?: number }): void;
     setVisible(on: boolean): void;
     clear(): void;
-    fit(): void;
+    fit(bounds?: [number, number, number, number]): void;
   };
   createOffsetSettings(options: {
     vertical?: boolean;

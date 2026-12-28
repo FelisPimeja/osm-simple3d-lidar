@@ -1,13 +1,13 @@
 # LiDAR points for OSM Simple 3D Editor
 
-A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/FelisPimeja/osm-simple3d-editor). Reads small local LAS/LAZ point clouds and displays them using the editor's point-cloud API. The editor does not depend on this repository or its decoding libraries.
+A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/FelisPimeja/osm-simple3d-editor). Reads local LAS/LAZ files and streams remote COPC point clouds by URL, displaying them using the editor's point-cloud API. The editor does not depend on this repository or its decoding libraries.
 
 ## Install
 
-Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.3.0 also requires adaptive point-size support; update the editor before connecting it.
+Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.4.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots; reload an updated editor before connecting it.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.3.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.4.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Click **Open Lamlash sample**, or select a local LAS/LAZ file and its coordinate system.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -22,7 +22,7 @@ All release assets are checked in under `dist/`; the editor loads the manifest a
 - Explicit file CRS: British National Grid (EPSG:27700), WGS84 (EPSG:4326), or Web Mercator (EPSG:3857).
 - Manual metre offsets and screen-space point size; colour by classification.
 - BNG uses an approximate Helmert transform, without OSTN15/OSGM15 datum grids. Source heights are retained; vertical datums are not transformed.
-- View only: no measurements, snapping, edits, inferred tags, automatic alignment, or COPC streaming.
+- View only: no measurements, snapping, edits, inferred tags, automatic alignment, or automatic registration.
 
 The bundled [Lamlash sample](public/samples/README.md) contains 663,010 points around St George's Church. Data: © Crown copyright Scottish Government, Open Government Licence v3.0. The sample is separate from the software's ISC licence.
 
@@ -39,7 +39,7 @@ npm test
 
 For local testing, serve the repository over HTTPS with CORS enabled and add its `simple3d-plugin.json` URL as a custom plugin. The manifest references `dist/plugin.js`. `npm run dev` serves the repository over HTTP with CORS on port 5180; the editor's normal custom-plugin UI requires an HTTPS URL, so use an HTTPS reverse proxy for that flow. Rebuild after source changes.
 
-Before releasing, run `npm test` and commit the updated `dist/` alongside the source. Tag that commit and pin the tag when installing. The built distribution includes loaders.gl, proj4 and laz-rs WASM; see [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/` for upstream notices.
+Before releasing, run `npm test` and commit the updated `dist/` alongside the source. Tag that commit and pin the tag when installing. The built distribution includes loaders.gl, proj4 and laz-rs and laz-perf WASM; see [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/` for upstream notices.
 
 ## Licence
 
@@ -49,4 +49,18 @@ Software: ISC, see [LICENSE](LICENSE). Sample data: OGL v3.0, see its [provenanc
 
 The worker estimates representative nearest-neighbour spacing from the displayed cloud using 512 distributed queries in 3D. Coincident returns are ignored, and this calculation runs off the UI thread. The physical point diameter is twice the median neighbour distance (about 0.23 m for the Lamlash sample). The editor projects this diameter independently at each point, accounting for distance and camera pitch, and clamps it to 2–16 CSS pixels. Automatic footprints are circular and depth-tested. The existing manual square-pixel mode remains available (1–20 CSS pixels), including on high-DPI displays.
 
-This changes point footprints only; it does not interpolate a surface or add survey data. Extreme close-ups and genuinely sparse regions can still contain gaps. Online COPC streaming is a separate next step.
+This changes point footprints only; it does not interpolate a surface or add survey data. Extreme close-ups and genuinely sparse regions can still contain gaps. COPC refinement adds actual source points as you zoom in. For online clouds the automatic diameter follows the finest visible loaded block.
+
+## COPC by URL
+
+Enter a direct `.copc.laz` URL and click **Open COPC URL**. The server must support byte ranges (206 responses) and allow CORS from the editor's origin, including the `Range` header. A server that returns the entire file is rejected. Ordinary remote LAZ and EPT are not COPC and are not supported by this URL loader. Public URLs and signed URLs work; cross-origin cookies are not sent.
+
+The plugin reads the LAS header, WKT and COPC hierarchy, fits the source extent, then requests only nodes intersecting the camera frustum, including height, pitch and manual XYZ offsets. CRS comes from the source WKT, falling back to the selected CRS only if WKT is absent. Horizontal and declared height units are converted to metres; vertical datums are not transformed. Terrain or a manual Z offset may be necessary, especially at close zooms.
+
+Levels are additive: coarse parent points remain visible while finer nodes arrive. Screen-space spacing drives refinement, with coarse nodes first and central nodes preferred at the same depth. Loading is debounced during camera movement and decoding runs one node at a time in a Worker. Obsolete decoded results are discarded. Closing the panel pauses requests and retains the bounded cache; reopening resumes. **Cancel loading** pauses until the source is reopened. **Clear**, selecting a local file or opening another URL releases the previous stream.
+
+**Cloud memory (MiB)** defaults to 128, adjustable from 64 to 512. The estimate reserves 32 MiB for metadata/decoder work and conservatively counts 96 bytes per resident point, capped at two million points and 128 resident blocks. Hidden nodes form an LRU cache; they are removed, freeing editor CPU/GPU geometry, before new allocations exceed the point budget. Lowering the budget evicts surplus blocks. Hierarchy metadata has its own 8 MiB bound. This bounds retained cloud data, not the browser process, map tiles, driver allocations or garbage collector timing. The status shows points, blocks, deepest visible level, estimated usage and whether detail is limited by the budget.
+
+Each request is limited to 8 MiB, each hierarchy page to 1 MiB, and decoded LAS records for one node to 32 MiB. Sources with larger indivisible nodes/pages fail with an explicit error instead of bypassing these limits. Unsupported projections need further CRS support. No network source is bundled or treated as licensed for OSM tracing.
+
+For a public smoke test, the COPC project uses [Autzen](https://s3.amazonaws.com/hobu-lidar/autzen-classified.copc.laz). Testing fetches ranges only; this repository does not redistribute that dataset. Automated tests cover HTTP range rejection, frustum/LOD selection, additive parents, cache eviction and stale camera results; the browser smoke test also covers real COPC decoding and switching back to Lamlash.
