@@ -64,3 +64,7 @@ Levels are additive: coarse parent points remain visible while finer nodes arriv
 Each request is limited to 8 MiB, each hierarchy page to 1 MiB, and decoded LAS records for one node to 32 MiB. Sources with larger indivisible nodes/pages fail with an explicit error instead of bypassing these limits. Unsupported projections need further CRS support. No network source is bundled or treated as licensed for OSM tracing.
 
 For a public smoke test, the COPC project uses [Autzen](https://s3.amazonaws.com/hobu-lidar/autzen-classified.copc.laz). Testing fetches ranges only; this repository does not redistribute that dataset. Automated tests cover HTTP range rejection, frustum/LOD selection, additive parents, cache eviction and stale camera results; the browser smoke test also covers real COPC decoding and switching back to Lamlash.
+
+## Other sources
+
+[CLSS (Slovenia) and PNOA 3D (Spain): checked formats, access limits and proposed integration paths](docs/source-feasibility.md).
