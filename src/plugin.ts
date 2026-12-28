@@ -162,19 +162,16 @@ export function activate(api: PluginApi) {
         begin(openSource({ kind: 'tiles', data }, ctx));
       } catch (e) { if (current === ticket) updateStatus(String(e)); }
     };
-    const automaticActions = document.createElement('div'); automaticActions.className = 'panel-actions';
-    const automaticLoad = document.createElement('button'); automaticLoad.textContent = t('Load visible area automatically', 'Загружать видимую область автоматически'); automaticActions.append(automaticLoad); body.append(automaticActions);
     const startAutomatic = () => {
       const entry = source(); if (!entry.automaticIndex) return;
       try { const ctx = context(); stop(); dropStream(); begin(openSource({kind:'copc-grid',indexUrl:new URL(entry.automaticIndex,moduleBase).href},ctx)); } catch (e) { updateStatus(String(e)); }
     };
-    automaticLoad.onclick = startAutomatic;
     const refreshSource = () => {
       sourceSelect.value = sourceId;
-      const entry = source(); file.multiple = entry.kind === 'tiles'; file.hidden = entry.kind === 'copc';
+      const entry = source(); file.multiple = entry.kind === 'tiles'; file.hidden = entry.kind === 'copc' || !!entry.automaticIndex;
       urlRow.hidden = remoteActions.hidden = remoteHint.hidden = entry.kind !== 'copc';
-      indexRow.hidden = indexActions.hidden = entry.kind !== 'tiles';
-      automaticActions.hidden = !entry.automaticIndex;
+      indexRow.hidden = indexActions.hidden = entry.kind !== 'tiles' || !!entry.automaticIndex;
+      sampleActions.hidden = attribution.hidden = entry.kind !== 'file';
       memoryRow.hidden = entry.kind === 'file'; sourceInfo.replaceChildren();
       sourceDescription.textContent = entry.description ? t(...entry.description) : entry.kind === 'copc' ? t('Enter a COPC URL and click Open COPC URL.', 'Укажите URL COPC и нажмите «Открыть COPC по URL».') : '';
       sourceDescription.hidden = !sourceDescription.textContent;
@@ -183,13 +180,12 @@ export function activate(api: PluginApi) {
       if (loadedAttribution && loadedAttribution !== entry.attribution) sourceInfo.append(' ' + t('Loaded data: ', 'Загруженные данные: ') + loadedAttribution);
       sourceInfo.hidden = !sourceInfo.textContent;
       if (!stream && !worker && !download) updateStatus(entry.kind === 'tiles'
-        ? entry.automaticIndex ? t('Choose automatic loading for the visible area, or open local files.', 'Включите автоматическую загрузку видимой области или откройте локальные файлы.') : t('Waiting for tiles. Choose downloaded LAS/LAZ files or enter a tile-index URL. Selecting this profile does not start an automatic download.', 'Ожидание тайлов. Выберите скачанные LAS/LAZ-файлы или укажите URL индекса. Выбор этого профиля не запускает автоматическую загрузку.')
+        ? entry.automaticIndex ? t('Loading the visible area automatically.', 'Автоматическая загрузка видимой области.') : t('Waiting for tiles. Choose downloaded LAS/LAZ files or enter a tile-index URL. Selecting this profile does not start an automatic download.', 'Ожидание тайлов. Выберите скачанные LAS/LAZ-файлы или укажите URL индекса. Выбор этого профиля не запускает автоматическую загрузку.')
         : entry.kind === 'copc' ? t('COPC: ready to open URL.', 'COPC: готов к открытию URL.')
         : t('Choose a LAS/LAZ file or open the Lamlash sample.', 'Выберите LAS/LAZ-файл или откройте пример Lamlash.'));
       customRow.hidden = crs !== 'custom';
     };
     sourceSelect.onchange = () => { stop(); dropStream(); cloud.clear(); sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); if (entry.automaticIndex) startAutomatic(); };
-    refreshSource();
     const sample = document.createElement('button');
     sample.textContent = t('Open Lamlash sample (3.7 MiB)', 'Открыть пример Lamlash (3,7 МиБ)');
     sample.onclick = async () => {
@@ -231,6 +227,8 @@ export function activate(api: PluginApi) {
     button(t('Show extent', 'Показать область'), () => stream ? stream.fit() : cloud.fit());
     button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); stream?.pause(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
     button(t('Clear', 'Убрать точки'), () => { stop(); dropStream(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
+    refreshSource();
+    if (source().automaticIndex && !stream) startAutomatic();
     panel.onClose(() => { panel = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
   }, settings);
   return () => { disposed = true; indicator.clear(); stop(); dropStream(); panel?.close(); };

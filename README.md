@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.6.1` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.6.2` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -106,7 +106,7 @@ This is a schema example, not a CLSS endpoint or an actual tile. URLs resolve re
 
 ## Panel layout
 
-The COPC URL field and its Open button appear immediately below Source. Coordinate-system controls and the cloud memory budget are under **Settings**, collapsed by default. **ⓘ Source information** expands the source instructions, CRS caveats and COPC requirements. Both sections use the editor’s standard disclosure styling. Attribution and source links remain visible.
+The COPC URL field and its Open button appear immediately below Source. Coordinate-system controls and the cloud memory budget are under **Settings**, collapsed by default. **ⓘ Source information** expands the source instructions, CRS caveats and COPC requirements. Both sections use the editor’s standard disclosure styling. Attribution and source links remain visible. The Lamlash sample button and credit appear only for Local LAS/LAZ; LSS/ARSO hides manual file/index controls.
 
 ## Loading status
 
@@ -114,7 +114,7 @@ Loading status appears in the editor’s bottom status bar alongside API loading
 
 ## Automatic LSS / ARSO loading (v0.6)
 
-Reload an updated editor, enable LiDAR and choose **Slovenia — LSS / ARSO tiles**. Automatic loading starts on selection. Move to Slovenia and zoom to **16 or closer**. The loader selects the closest visible grid cells, requests only relevant COPC octree blocks via HTTP Range, and refines them as you approach. At smaller zooms it releases the tile sessions and asks you to zoom in; it does not start downloading the country. **Load visible area automatically** restarts after cancel/clear. Changing source stops the previous stream.
+Reload an updated editor, enable LiDAR and choose **Slovenia — LSS / ARSO tiles**. Automatic loading starts on selection. Move to Slovenia and zoom to **16 or closer**. The loader selects the closest visible grid cells, requests only relevant COPC octree blocks via HTTP Range, and refines them as you approach. At smaller zooms it releases the tile sessions and asks you to zoom in; it does not start downloading the country. To resume after cancel/clear, turn the LiDAR layer off and on. LSS/ARSO has no manual file/index or start controls; loading begins automatically. Changing source stops the previous stream.
 
 Data are streamed directly from the existing [Flai Open LiDAR Data collection](https://registry.opendata.aws/open-lidar-data/), dataset `data/SI/GURS/LSS_2011-2015/copc/`. This is the earlier ARSO/LSS survey, separate from CLSS 2023–2025. The tested mirror supports anonymous CORS and HTTP Range, so no proxy, server, cloud account or new infrastructure is needed. The editor/plugin remain static GitHub-hosted assets. Availability depends on this third-party mirror.
 
