@@ -19,6 +19,8 @@ export function activate(api: PluginApi) {
   const indicator = api.createStatusIndicator('LiDAR');
   let visible = false;
   let activity: SourceActivity | undefined;
+  let paused = false, pauseButton: HTMLButtonElement | undefined, restartLoading: (() => void) | undefined;
+  const setPaused = (value: boolean) => { paused = value; if (pauseButton) pauseButton.textContent = value ? t('Resume loading', 'Продолжить загрузку') : t('Cancel loading', 'Отменить загрузку'); };
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
   let stream: SourceSession | undefined, view: PluginView | undefined, url = '', indexUrl = '', memory = 128;
@@ -27,7 +29,7 @@ export function activate(api: PluginApi) {
   const selectedCrs = () => resolveCrs(crs === 'custom' ? customCrs : crs);
   if (!api.onViewChange || !cloud.setChunk) throw new Error('COPC support requires an updated editor. Reload the editor.');
   api.onViewChange(v => { view = v; stream?.setView(v, offsets); });
-  const dropStream = () => { stream?.dispose(); stream = undefined; loadedAttribution = undefined; };
+  const dropStream = () => { restartLoading = undefined; stream?.dispose(); stream = undefined; loadedAttribution = undefined; };
   const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
   applyPointSize();
   const renderStatus = () => {
@@ -37,7 +39,7 @@ export function activate(api: PluginApi) {
     indicator.set({ text: statusText, state: error ? 'error' : activity ? 'loading' : /points|точек|cancelled|отменена|removed|удалено/i.test(statusText) ? 'ready' : 'idle', detail });
   };
   const updateStatus = (text: string, state?: SourceActivity) => { statusText = text; activity = state; renderStatus(); };
-  const stop = () => { ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; activity = undefined; renderStatus(); };
+  const stop = () => { setPaused(false); ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; activity = undefined; renderStatus(); };
   const settings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
@@ -48,7 +50,7 @@ export function activate(api: PluginApi) {
   const toggle = api.addOverlayToggle('lidar', t('LiDAR points (prototype)', 'Точки LiDAR (прототип)'), t('Open LAS/LAZ and adjust its position', 'Открыть LAS/LAZ и настроить положение'), on => {
     visible = on; cloud.setVisible(on); renderStatus();
     if (!on) { stream?.pause(); panel?.close(); return; }
-    stream?.resume();
+    stream?.resume(); setPaused(false);
     if (panel) return;
     panel = api.openPanel(t('LiDAR points', 'Точки LiDAR'), { dock: 'right' });
     const body = panel.body;
@@ -90,7 +92,7 @@ export function activate(api: PluginApi) {
     select.onchange = () => { crs = select.value; customRow.hidden = crs !== 'custom'; };
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.las,.laz'; file.setAttribute('aria-label', t('LAS/LAZ file', 'Файл LAS/LAZ'));
     const loadFile = async (selected: File) => {
-      stop(); dropStream(); const current = ticket;
+      stop(); dropStream(); restartLoading = () => { void loadFile(selected); }; const current = ticket;
       if (selected.size > MAX_BYTES) { updateStatus(t('File exceeds 64 MiB.', 'Файл превышает 64 МиБ.')); return; }
       updateStatus(t('Reading file…', 'Чтение файла…'),{phase:'reading',target:selected.name});
       try {
@@ -118,10 +120,10 @@ export function activate(api: PluginApi) {
         worker.postMessage({ buffer, crs: sourceCrs }, [buffer]);
       } catch (error) { if (current === ticket) { updateStatus(String(error)); stop(); } }
     };
-    file.onchange = async () => {
+    const loadFiles = async () => {
       const files = [...(file.files ?? [])]; if (!files.length) return;
       if (source().kind !== 'tiles') { void loadFile(files[0]); return; }
-      stop(); dropStream(); const current = ticket; download = new AbortController();
+      stop(); dropStream(); restartLoading = () => { void loadFiles(); }; const current = ticket; download = new AbortController();
       updateStatus(t('Reading tile headers…', 'Чтение заголовков тайлов…'),{phase:'reading'});
       try {
         const ctx = context(), data = await localTiles(files, ctx.crs, download.signal);
@@ -129,6 +131,7 @@ export function activate(api: PluginApi) {
         begin(openSource({ kind: 'tiles', data }, ctx));
       } catch (e) { if (current === ticket) updateStatus(String(e)); }
     };
+    file.onchange = loadFiles;
     body.append(file);
     const urlRow = document.createElement('label'); urlRow.className = 'server-line';
     const urlInput = document.createElement('input'); urlInput.type = 'url'; urlInput.placeholder = 'https://…/cloud.copc.laz'; urlInput.value = url; urlInput.setAttribute('aria-label', 'COPC URL');
@@ -150,9 +153,9 @@ export function activate(api: PluginApi) {
     indexRow.append(t('Tile index URL', 'URL индекса тайлов'), indexInput); body.append(indexRow);
     const indexActions = document.createElement('div'); indexActions.className = 'panel-actions';
     const openIndex = document.createElement('button'); openIndex.textContent = t('Open tile index', 'Открыть индекс тайлов'); indexActions.append(openIndex); body.append(indexActions);
-    openIndex.onclick = async () => {
+    const loadIndex = async () => {
       indexUrl = indexInput.value.trim(); if (!indexUrl) return;
-      stop(); dropStream(); const current = ticket; download = new AbortController();
+      stop(); dropStream(); restartLoading = () => { void loadIndex(); }; const current = ticket; download = new AbortController();
       updateStatus(t('Reading tile index…', 'Чтение индекса тайлов…'),{phase:'loading'});
       try {
         const ctx = context(), data = await loadTileIndex(indexUrl, ctx.crs, download.signal);
@@ -162,6 +165,7 @@ export function activate(api: PluginApi) {
         begin(openSource({ kind: 'tiles', data }, ctx));
       } catch (e) { if (current === ticket) updateStatus(String(e)); }
     };
+    openIndex.onclick = loadIndex;
     const startAutomatic = () => {
       const entry = source(); if (!entry.automaticIndex) return;
       try { const ctx = context(); stop(); dropStream(); begin(openSource({kind:'copc-grid',indexUrl:new URL(entry.automaticIndex,moduleBase).href},ctx)); } catch (e) { updateStatus(String(e)); }
@@ -188,8 +192,8 @@ export function activate(api: PluginApi) {
     sourceSelect.onchange = () => { stop(); dropStream(); cloud.clear(); sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); if (entry.automaticIndex) startAutomatic(); };
     const sample = document.createElement('button');
     sample.textContent = t('Open Lamlash sample (3.7 MiB)', 'Открыть пример Lamlash (3,7 МиБ)');
-    sample.onclick = async () => {
-      stop(); dropStream(); const current = ticket;
+    const loadSample = async () => {
+      stop(); dropStream(); restartLoading = () => { void loadSample(); }; const current = ticket;
       download = new AbortController();
       updateStatus(t('Downloading Lamlash…', 'Загрузка Lamlash…'),{phase:'loading',target:'Lamlash'});
       try {
@@ -201,6 +205,7 @@ export function activate(api: PluginApi) {
         await loadFile(new File([blob], 'lamlash-st-georges.laz'));
       } catch (error) { if (ticket === current) { updateStatus(String(error)); stop(); } }
     };
+    sample.onclick = loadSample;
     const sampleActions = document.createElement('div'); sampleActions.className = 'panel-actions'; sampleActions.append(sample); body.append(sampleActions);
     const credit = document.createElement('a');
     credit.textContent = 'Lamlash: © Crown copyright Scottish Government, OGL v3.0';
@@ -223,13 +228,23 @@ export function activate(api: PluginApi) {
     sizingMode.onchange = () => { automatic = sizingMode.value === 'auto'; manualSize.row.hidden = automatic; applyPointSize(); };
     body.append(advanced, info);
     const buttons = document.createElement('div'); buttons.className = 'panel-actions'; body.append(buttons);
-    const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = click; buttons.append(b); };
+    const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = click; buttons.append(b); return b; };
     button(t('Show extent', 'Показать область'), () => stream ? stream.fit() : cloud.fit());
-    button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); stream?.pause(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
+    pauseButton = button(t('Cancel loading', 'Отменить загрузку'), () => {
+      if (paused) {
+        setPaused(false);
+        updateStatus(t('Resuming loading…', 'Продолжение загрузки…'), { phase: 'loading' });
+        if (stream) stream.resume(); else restartLoading?.();
+      } else {
+        const canResume = !!stream || !!restartLoading;
+        stop(); stream?.pause(); setPaused(canResume);
+        updateStatus(t('Loading cancelled.', 'Загрузка отменена.'));
+      }
+    });
     button(t('Clear', 'Убрать точки'), () => { stop(); dropStream(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
     refreshSource();
     if (source().automaticIndex && !stream) startAutomatic();
-    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
+    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; stop(); toggle.set(false); });
   }, settings);
   return () => { disposed = true; indicator.clear(); stop(); dropStream(); panel?.close(); };
 }
