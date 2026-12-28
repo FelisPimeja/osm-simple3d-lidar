@@ -19,6 +19,8 @@ test('built LAZ worker decodes and projects the real Lamlash sample', async () =
     await self.onmessage({ data: { buffer, crs: 'EPSG:27700' } });
     const result = messages.at(-1);
     assert.equal(result.error, undefined);
+    assert.ok(result.spacing > 0.03 && result.spacing < 0.6, `Spacing: ${result.spacing}`);
+    console.log(`Lamlash spacing: ${result.spacing.toFixed(3)} m`);
     assert.equal(result.count, 663010); assert.equal(result.shown, 663010);
     assert.equal(result.positions.length, result.shown * 3);
     assert.equal(result.colors.length, result.positions.length);

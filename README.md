@@ -4,13 +4,13 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 
 ## Install
 
-Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.2.0 adds these controls; update the editor before connecting it.
+Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.3.0 also requires adaptive point-size support; update the editor before connecting it.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.2.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.3.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Click **Open Lamlash sample**, or select a local LAS/LAZ file and its coordinate system.
-5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
+5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 
@@ -44,3 +44,9 @@ Before releasing, run `npm test` and commit the updated `dist/` alongside the so
 ## Licence
 
 Software: ISC, see [LICENSE](LICENSE). Sample data: OGL v3.0, see its [provenance](public/samples/README.md).
+
+## Automatic sizing
+
+The worker estimates representative nearest-neighbour spacing from the displayed cloud using 512 distributed queries in 3D. Coincident returns are ignored, and this calculation runs off the UI thread. The physical point diameter is twice the median neighbour distance (about 0.23 m for the Lamlash sample). The editor projects this diameter independently at each point, accounting for distance and camera pitch, and clamps it to 2–16 CSS pixels. Automatic footprints are circular and depth-tested. The existing manual square-pixel mode remains available (1–20 CSS pixels), including on high-DPI displays.
+
+This changes point footprints only; it does not interpolate a surface or add survey data. Extreme close-ups and genuinely sparse regions can still contain gaps. Online COPC streaming is a separate next step.

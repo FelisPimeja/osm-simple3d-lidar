@@ -10,7 +10,7 @@ export interface PluginApi {
   addPointCloudOverlay(): {
     setData(data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array }): void;
     setOffset(offset: [number, number, number]): void;
-    setPointSize(pixels: number): void;
+    setPointSize(size: number | { mode: 'adaptive'; diameter: number; minPixels?: number; maxPixels?: number }): void;
     setVisible(on: boolean): void;
     clear(): void;
     fit(): void;

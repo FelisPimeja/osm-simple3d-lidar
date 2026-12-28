@@ -1,7 +1,7 @@
 {
   "id": "lidar-prototype",
   "apiVersion": 1,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "LiDAR points (prototype)",
   "description": "View small local LAS/LAZ files with manual XYZ offsets. Up to 64 MiB; sampled to one million points. View only.",
   "homepage": "https://github.com/FelisPimeja/osm-simple3d-lidar",

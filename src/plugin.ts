@@ -12,6 +12,9 @@ export function activate(api: PluginApi) {
   let statusText = t('Open a small LAS/LAZ file (up to 64 MiB).', 'Откройте небольшой LAS/LAZ-файл (до 64 МиБ).');
   let status: HTMLElement | undefined;
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
+  let automatic = true, spacing = 0.15;
+  const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
+  applyPointSize();
   const updateStatus = (text: string) => { statusText = text; if (status) status.textContent = text; };
   const stop = () => { ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; };
   const settings = api.createOffsetSettings({
@@ -65,7 +68,7 @@ export function activate(api: PluginApi) {
           else if (data.progress !== undefined) updateStatus(`${t('Decoding', 'Декодирование')}: ${Math.round(data.progress * 100)}%`);
           else {
             try {
-              cloud.setData(data); cloud.setOffset(offsets); cloud.setPointSize(size);
+              cloud.setData(data); cloud.setOffset(offsets); spacing = data.spacing; applyPointSize();
               cloud.fit();
               updateStatus(`${selected.name}: ${data.shown.toLocaleString()} / ${data.count.toLocaleString()} ${t('points. Colours: ground brown, vegetation green, buildings red.', 'точек. Цвета: земля — коричневый, растительность — зелёный, здания — красный.')}`);
             } catch (error) { updateStatus(String(error)); }
@@ -100,9 +103,18 @@ export function activate(api: PluginApi) {
     const addNumber = (label: string, value: number, step: number, change: (n: number) => void) => {
       const row = document.createElement('label'), input = document.createElement('input');
       row.className = 'server-line'; row.textContent = label + ' '; input.type = 'number'; input.step = String(step); input.value = String(value);
-      input.oninput = () => { if (Number.isFinite(input.valueAsNumber)) change(input.valueAsNumber); }; row.append(input); body.append(row);
+      input.oninput = () => { if (Number.isFinite(input.valueAsNumber)) change(input.valueAsNumber); }; row.append(input); body.append(row); return { row, input };
     };
-    addNumber(t('Point size (px)', 'Размер точек (пкс)'), size, 1, n => { size = Math.max(1, Math.min(20, n)); cloud.setPointSize(size); });
+    const modeRow = document.createElement('label'); modeRow.className = 'server-line';
+    const sizingMode = document.createElement('select'); sizingMode.setAttribute('aria-label', t('Point size mode', 'Режим размера точек'));
+    for (const [value, label] of [['auto', t('Automatic', 'Автоматически')], ['pixels', t('Pixels', 'В пикселях')]]) {
+      const option = document.createElement('option'); option.value = value; option.textContent = label; sizingMode.append(option);
+    }
+    sizingMode.value = automatic ? 'auto' : 'pixels';
+    modeRow.append(t('Point size', 'Размер точек'), sizingMode); body.append(modeRow);
+    const manualSize = addNumber(t('Point size (px)', 'Размер точек (пкс)'), size, 1, n => { size = Math.max(1, Math.min(20, n)); applyPointSize(); });
+    manualSize.input.min = '1'; manualSize.input.max = '20'; manualSize.row.hidden = automatic;
+    sizingMode.onchange = () => { automatic = sizingMode.value === 'auto'; manualSize.row.hidden = automatic; applyPointSize(); };
     const buttons = document.createElement('div'); buttons.className = 'panel-actions'; body.append(buttons);
     const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = click; buttons.append(b); };
     button(t('Show extent', 'Показать область'), () => cloud.fit());
