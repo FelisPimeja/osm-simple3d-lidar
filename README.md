@@ -4,13 +4,13 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 
 ## Install
 
-Requires an editor build with `addPointCloudOverlay` and `addOverlayToggle` (API 1). The API extension is currently being developed alongside this prototype; older editor builds cannot run it.
+Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.2.0 adds these controls; update the editor before connecting it.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.1.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.2.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Click **Open Lamlash sample**, or select a local LAS/LAZ file and its coordinate system.
-5. Adjust X (east), Y (north), Z (up), and point size. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Closing the panel hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
+5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 

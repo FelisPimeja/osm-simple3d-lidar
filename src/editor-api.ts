@@ -15,6 +15,15 @@ export interface PluginApi {
     clear(): void;
     fit(): void;
   };
-  addOverlayToggle(id: string, label: string, title: string, change: (on: boolean) => void): { set(on: boolean): void };
-  openPanel(title: string): PluginPanel;
+  createOffsetSettings(options: {
+    vertical?: boolean;
+    getOffset(): { east: number; north: number; up?: number };
+    onChange(offset: { east: number; north: number; up?: number }): void;
+  }): { el: HTMLElement; title: string; filtered(): boolean; sync?(): void };
+  addOverlayToggle(id: string, label: string, title: string, change: (on: boolean) => void,
+    settings?: { el: HTMLElement; title: string; filtered(): boolean; sync?(): void }): { set(on: boolean): void };
+  openPanel(title: string, options?: { dock: 'right' }): PluginPanel;
+  isTerrainEnabled(): boolean;
+  setTerrainEnabled(on: boolean): void;
+  onTerrainChange(cb: () => void): void;
 }

@@ -4,7 +4,7 @@ import { MAX_BYTES } from './limits';
 /** Deliberately small, view-only prototype. No editing or automatic alignment. */
 export function activate(api: PluginApi) {
   const ru = api.lang === 'ru', t = (en: string, ruText: string) => ru ? ruText : en;
-  if (!api.addPointCloudOverlay || !api.addOverlayToggle) throw new Error('This plugin requires point-cloud overlay support');
+  if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
   const moduleBase = new URL('.', import.meta.url);
   let panel: PluginPanel | undefined, worker: Worker | undefined, disposed = false, ticket = 0;
@@ -14,14 +14,29 @@ export function activate(api: PluginApi) {
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   const updateStatus = (text: string) => { statusText = text; if (status) status.textContent = text; };
   const stop = () => { ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; };
+  const settings = api.createOffsetSettings({
+    vertical: true,
+    getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
+    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); },
+  });
+  let terrainPrompt: HTMLElement | undefined;
+  api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
   const toggle = api.addOverlayToggle('lidar', t('LiDAR points (prototype)', 'Точки LiDAR (прототип)'), t('Open LAS/LAZ and adjust its position', 'Открыть LAS/LAZ и настроить положение'), on => {
     cloud.setVisible(on);
     if (!on) { panel?.close(); return; }
     if (panel) return;
-    panel = api.openPanel(t('LiDAR points — view only', 'Точки LiDAR — только просмотр'));
+    panel = api.openPanel(t('LiDAR points', 'Точки LiDAR'), { dock: 'right' });
     const body = panel.body;
-    body.style.cssText += ';padding:12px;overflow:auto;display:flex;flex-direction:column;gap:10px';
-    const note = document.createElement('p');
+    terrainPrompt = document.createElement('div');
+    terrainPrompt.hidden = api.isTerrainEnabled();
+    const terrainHint = document.createElement('p'); terrainHint.className = 'hint panel-note';
+    terrainHint.textContent = t('Enable 3D terrain to compare the point cloud with ground elevations.', 'Включите 3D-рельеф, чтобы сопоставить облако точек с высотами местности.');
+    const terrainActions = document.createElement('div'); terrainActions.className = 'panel-actions';
+    const enableTerrain = document.createElement('button'); enableTerrain.type = 'button';
+    enableTerrain.textContent = t('Enable 3D terrain', 'Включить 3D-рельеф');
+    enableTerrain.onclick = () => api.setTerrainEnabled(true);
+    terrainActions.append(enableTerrain); terrainPrompt.append(terrainHint, terrainActions); body.append(terrainPrompt);
+    const note = document.createElement('p'); note.className = 'hint panel-note';
     note.textContent = t('Select the file CRS explicitly. British National Grid uses an approximate datum transform; height datum is unchanged. Set Z manually to match the scene (ground is zero without terrain).', 'Выберите систему координат файла. British National Grid: приближённое преобразование без сеток поправок. Система высот сохраняется. Смещением Z совместите облако со сценой (без рельефа земля на нуле).');
     body.append(note);
     const select = document.createElement('select');
@@ -29,7 +44,8 @@ export function activate(api: PluginApi) {
       const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
     }
     select.setAttribute('aria-label', t('File coordinate system', 'Система координат файла'));
-    select.value = crs; select.onchange = () => { crs = select.value; }; body.append(select);
+    select.value = crs; select.onchange = () => { crs = select.value; };
+    const crsRow = document.createElement('label'); crsRow.className = 'server-line'; crsRow.append(t('Coordinates', 'Координаты'), select); body.append(crsRow);
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.las,.laz'; file.setAttribute('aria-label', t('LAS/LAZ file', 'Файл LAS/LAZ'));
     const loadFile = async (selected: File) => {
       stop(); const current = ticket;
@@ -76,25 +92,24 @@ export function activate(api: PluginApi) {
         await loadFile(new File([blob], 'lamlash-st-georges.laz'));
       } catch (error) { if (ticket === current) { updateStatus(String(error)); stop(); } }
     };
-    body.append(sample);
+    const sampleActions = document.createElement('div'); sampleActions.className = 'panel-actions'; sampleActions.append(sample); body.append(sampleActions);
     const credit = document.createElement('a');
     credit.textContent = 'Lamlash: © Crown copyright Scottish Government, OGL v3.0';
-    credit.href = 'https://registry.opendata.aws/scottish-lidar/'; credit.target = '_blank'; credit.rel = 'noopener noreferrer'; body.append(credit);
+    credit.href = 'https://registry.opendata.aws/scottish-lidar/'; credit.target = '_blank'; credit.rel = 'noopener noreferrer';
+    const attribution = document.createElement('p'); attribution.className = 'hint panel-note'; attribution.append(credit); body.append(attribution);
     const addNumber = (label: string, value: number, step: number, change: (n: number) => void) => {
       const row = document.createElement('label'), input = document.createElement('input');
-      row.textContent = label + ' '; input.type = 'number'; input.step = String(step); input.value = String(value); input.style.width = '100px';
+      row.className = 'server-line'; row.textContent = label + ' '; input.type = 'number'; input.step = String(step); input.value = String(value);
       input.oninput = () => { if (Number.isFinite(input.valueAsNumber)) change(input.valueAsNumber); }; row.append(input); body.append(row);
     };
-    for (const [i, label] of [t('X east (m)', 'X на восток (м)'), t('Y north (m)', 'Y на север (м)'), t('Z up (m)', 'Z вверх (м)')].entries())
-      addNumber(label, offsets[i], 0.1, n => { offsets[i] = n; cloud.setOffset(offsets); });
     addNumber(t('Point size (px)', 'Размер точек (пкс)'), size, 1, n => { size = Math.max(1, Math.min(20, n)); cloud.setPointSize(size); });
-    const buttons = document.createElement('div'); body.append(buttons);
-    const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.textContent = label; b.onclick = click; buttons.append(b); };
+    const buttons = document.createElement('div'); buttons.className = 'panel-actions'; body.append(buttons);
+    const button = (label: string, click: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = click; buttons.append(b); };
     button(t('Show extent', 'Показать область'), () => cloud.fit());
     button(t('Cancel loading', 'Отменить загрузку'), () => { stop(); updateStatus(t('Loading cancelled.', 'Загрузка отменена.')); });
     button(t('Clear', 'Убрать точки'), () => { stop(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
-    status = document.createElement('p'); status.setAttribute('role', 'status'); status.textContent = statusText; body.append(status);
-    panel.onClose(() => { panel = undefined; status = undefined; stop(); toggle.set(false); });
-  });
+    status = document.createElement('p'); status.className = 'hint panel-note'; status.setAttribute('role', 'status'); status.textContent = statusText; body.append(status);
+    panel.onClose(() => { panel = undefined; status = undefined; terrainPrompt = undefined; stop(); toggle.set(false); });
+  }, settings);
   return () => { disposed = true; stop(); panel?.close(); };
 }
