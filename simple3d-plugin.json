@@ -1,9 +1,9 @@
 {
   "id": "lidar-prototype",
   "apiVersion": 1,
-  "version": "0.5.1",
+  "version": "0.6.0",
   "name": "LiDAR points (prototype)",
-  "description": "View LAS/LAZ, COPC URLs and indexed tiles with shared CRS support, bounded memory and manual XYZ offsets. View only.",
+  "description": "View LAS/LAZ, stream COPC and automatically load visible Slovenia LSS/ARSO tiles with bounded memory. View only.",
   "homepage": "https://github.com/FelisPimeja/osm-simple3d-lidar",
   "module": "dist/plugin.js"
 }

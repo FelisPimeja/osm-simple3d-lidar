@@ -1,14 +1,15 @@
 {
   "name": "osm-simple3d-lidar",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "license": "ISC",
-  "description": "View LAS/LAZ, COPC URLs and indexed tiles with shared CRS support, bounded memory and manual XYZ offsets. View only.",
+  "description": "View LAS/LAZ, stream COPC and automatically load visible Slovenia LSS/ARSO tiles with bounded memory. View only.",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "npm run build && node --test scripts/*.test.mjs",
-    "dev": "vite --host 127.0.0.1 --port 5180 --strictPort"
+    "dev": "vite --host 127.0.0.1 --port 5180 --strictPort",
+    "sources:update-slovenia": "node scripts/update-slovenia-index.mjs"
   },
   "dependencies": {
     "@loaders.gl/las": "^4.5.5",

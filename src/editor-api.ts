@@ -1,4 +1,4 @@
-export interface PluginView { matrix: number[]; width: number; height: number; zoom: number }
+export interface PluginView { matrix: number[]; width: number; height: number; zoom: number; bounds?: [number,number,number,number]; center?: [number,number] }
 /** The small API 1 surface consumed by this plugin; no editor runtime dependency. */
 export interface PluginPanel {
   body: HTMLElement;

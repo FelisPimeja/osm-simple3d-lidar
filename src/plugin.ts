@@ -164,23 +164,31 @@ export function activate(api: PluginApi) {
         begin(openSource({ kind: 'tiles', data }, ctx));
       } catch (e) { if (current === ticket) updateStatus(String(e)); }
     };
+    const automaticActions = document.createElement('div'); automaticActions.className = 'panel-actions';
+    const automaticLoad = document.createElement('button'); automaticLoad.textContent = t('Load visible area automatically', 'Загружать видимую область автоматически'); automaticActions.append(automaticLoad); body.append(automaticActions);
+    const startAutomatic = () => {
+      const entry = source(); if (!entry.automaticIndex) return;
+      try { const ctx = context(); stop(); dropStream(); begin(openSource({kind:'copc-grid',indexUrl:new URL(entry.automaticIndex,moduleBase).href},ctx)); } catch (e) { updateStatus(String(e)); }
+    };
+    automaticLoad.onclick = startAutomatic;
     const refreshSource = () => {
       sourceSelect.value = sourceId;
       const entry = source(); file.multiple = entry.kind === 'tiles'; file.hidden = entry.kind === 'copc';
       urlRow.hidden = remoteActions.hidden = remoteHint.hidden = entry.kind !== 'copc';
       indexRow.hidden = indexActions.hidden = entry.kind !== 'tiles';
+      automaticActions.hidden = !entry.automaticIndex;
       memoryRow.hidden = entry.kind === 'file'; sourceInfo.replaceChildren();
       if (entry.description) sourceInfo.append(t(...entry.description) + ' ');
       if (entry.attribution) sourceInfo.append(entry.attribution + ' ');
       if (entry.homepage) { const link = document.createElement('a'); link.href = entry.homepage; link.textContent = t('Source portal', 'Портал источника'); link.target = '_blank'; link.rel = 'noopener noreferrer'; sourceInfo.append(link); }
       if (loadedAttribution && loadedAttribution !== entry.attribution) sourceInfo.append(' ' + t('Loaded data: ', 'Загруженные данные: ') + loadedAttribution);
       if (!stream && !worker && !download) updateStatus(entry.kind === 'tiles'
-        ? t('Waiting for tiles. Choose downloaded LAS/LAZ files or enter a tile-index URL. Selecting this profile does not start an automatic download.', 'Ожидание тайлов. Выберите скачанные LAS/LAZ-файлы или укажите URL индекса. Выбор этого профиля не запускает автоматическую загрузку.')
+        ? entry.automaticIndex ? t('Choose automatic loading for the visible area, or open local files.', 'Включите автоматическую загрузку видимой области или откройте локальные файлы.') : t('Waiting for tiles. Choose downloaded LAS/LAZ files or enter a tile-index URL. Selecting this profile does not start an automatic download.', 'Ожидание тайлов. Выберите скачанные LAS/LAZ-файлы или укажите URL индекса. Выбор этого профиля не запускает автоматическую загрузку.')
         : entry.kind === 'copc' ? t('Enter a COPC URL and click Open COPC URL.', 'Укажите URL COPC и нажмите «Открыть COPC по URL».')
         : t('Choose a LAS/LAZ file or open the Lamlash sample.', 'Выберите LAS/LAZ-файл или откройте пример Lamlash.'));
       customRow.hidden = crs !== 'custom';
     };
-    sourceSelect.onchange = () => { sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); };
+    sourceSelect.onchange = () => { stop(); dropStream(); cloud.clear(); sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); if (entry.automaticIndex) startAutomatic(); };
     refreshSource();
     const sample = document.createElement('button');
     sample.textContent = t('Open Lamlash sample (3.7 MiB)', 'Открыть пример Lamlash (3,7 МиБ)');

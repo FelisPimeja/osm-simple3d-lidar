@@ -4,10 +4,10 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 
 ## Install
 
-Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.5.1 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots; reload an updated editor before connecting it.
+Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.5.1` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.6.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -77,7 +77,7 @@ Source descriptions live in `src/sources/catalog.ts`; they declare a stable ID, 
 
 ## Slovenia and ordinary LAS/LAZ tiles
 
-Choose **Slovenia — CLSS tiles** to default to EPSG:3794, then select downloaded LAZ files together. There is also a separate **Slovenia — LSS / ARSO tiles** profile for the earlier survey. The CLSS portal is currently unavailable to our requests, and its automatic tile index remains unconfigured. These profiles support downloaded tiles now; neither is advertised as a working automatic national online source.
+Choose **Slovenia — CLSS tiles** to default to EPSG:3794, then select downloaded LAZ files together. There is also a separate **Slovenia — LSS / ARSO tiles** profile for the earlier survey. The LSS/ARSO profile now automatically streams visible COPC tiles from the existing public Open LiDAR Data mirror (see below). The separate CLSS profile still accepts downloaded tiles / a supplied index; its portal discovery remains unconfigured.
 
 Only headers of local files are read initially. The tile session selects visible files using 3D camera bounds and manual XYZ offsets, loads/decodes one file at a time, and allocates a point quota across visible tiles. Plain LAS is sampled directly; LAZ is decoded sequentially with laz-perf, retaining only sampled records instead of allocating the full uncompressed tile. Workers are terminated after each tile, releasing their WASM heap. Hidden geometry uses a bounded cache and is disposed when evicted. As fewer tiles become visible, undersampled files can be decoded again with a larger quota. Ordinary LAZ still requires a whole-file read; COPC remains the efficient option for spatial refinement within a file.
 
@@ -107,3 +107,17 @@ This is a schema example, not a CLSS endpoint or an actual tile. URLs resolve re
 ## Loading status
 
 The status and a native progress indicator appear near the top of the panel. Reading headers, loading files/blocks and decoding points are distinct phases; the active file or block is named. The bar is indeterminate when byte-level progress is unknown and uses a percentage when the decoder reports one. Completion, cancellation and errors hide it. Tile profiles initially say **Waiting for tiles**: selecting CLSS or LSS/ARSO does not automatically find/download a national dataset. Choose local files or supply a tile-index URL first.
+
+## Automatic LSS / ARSO loading (v0.6)
+
+Reload an updated editor, enable LiDAR and choose **Slovenia — LSS / ARSO tiles**. Automatic loading starts on selection. Move to Slovenia and zoom to **16 or closer**. The loader selects the closest visible grid cells, requests only relevant COPC octree blocks via HTTP Range, and refines them as you approach. At smaller zooms it releases the tile sessions and asks you to zoom in; it does not start downloading the country. **Load visible area automatically** restarts after cancel/clear. Changing source stops the previous stream.
+
+Data are streamed directly from the existing [Flai Open LiDAR Data collection](https://registry.opendata.aws/open-lidar-data/), dataset `data/SI/GURS/LSS_2011-2015/copc/`. This is the earlier ARSO/LSS survey, separate from CLSS 2023–2025. The tested mirror supports anonymous CORS and HTTP Range, so no proxy, server, cloud account or new infrastructure is needed. The editor/plugin remain static GitHub-hosted assets. Availability depends on this third-party mirror.
+
+The repository contains only a **~200 KiB index of 21,261 actual tile names**, not the national point clouds. `npm run sources:update-slovenia` rebuilds it from the public S3 listing, without downloading point data; normal builds/tests need no network. Tile filenames encode 1 km cells in EPSG:3794. Geographic camera bounds select candidates, then each file's own 3D hierarchy provides precise visibility and detail selection. Manual XYZ offsets are accounted for in discovery and rendering.
+
+There are at most four active files (fewer at small memory budgets), one shared Worker/WASM heap, one compressed-block fetch/decode job at a time, and 128 total retained blocks. The estimate reserves 48 MiB for decoder, compressed input and up to 2 MiB metadata per active file; the remaining budget is divided between file sessions at 96 bytes per point, with two million points aggregate maximum. Quotas are reduced before opening more sessions. Queued work checks current visibility and memory again before fetching; obsolete results are discarded. Leaving a file's selected area disposes its buffers. The status reports aggregate points, loaded/selected files, depth, blocks and estimated memory.
+
+On an older editor, manual files and COPC URLs still work, while automatic discovery explicitly requests an editor update. Current snapshots must include `bounds` and `center`; no new renderer or decoder was added to the editor.
+
+Attribution: **Slovenian Environment Agency (ARSO), classified LiDAR point cloud, 2011–2015, CC BY 4.0**. COPC distribution: **Flai Open LiDAR Data**. [Dataset terms](https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/LSS_2011-2015/license/Lidar_pogoji_uporabe.pdf) confirm commercial/non-commercial use, sharing and processing with source/type/date attribution. No OSM edits or source tags are created automatically.
