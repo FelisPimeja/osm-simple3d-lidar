@@ -20,7 +20,7 @@ export function activate(api: PluginApi) {
   let visible = false;
   let activity: SourceActivity | undefined;
   let paused = false, pauseButton: HTMLButtonElement | undefined, restartLoading: (() => void) | undefined;
-  const setPaused = (value: boolean) => { paused = value; if (pauseButton) pauseButton.textContent = value ? t('Resume loading', 'Продолжить загрузку') : t('Cancel loading', 'Отменить загрузку'); };
+  const setPaused = (value: boolean, reload = false) => { paused = value; if (pauseButton) pauseButton.textContent = value ? reload ? t('Load again', 'Загрузить снова') : t('Resume loading', 'Продолжить загрузку') : t('Cancel loading', 'Отменить загрузку'); };
   let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
   let stream: SourceSession | undefined, view: PluginView | undefined, url = '', indexUrl = '', memory = 128;
@@ -142,10 +142,11 @@ export function activate(api: PluginApi) {
     memoryRow.append(t('Cloud memory (MiB)', 'Память облака (МиБ)'), memoryInput); advanced.append(memoryRow);
     const remoteActions = document.createElement('div'); remoteActions.className = 'panel-actions';
     const loadUrl = document.createElement('button'); loadUrl.textContent = t('Open COPC URL', 'Открыть COPC по URL');
-    loadUrl.onclick = () => {
+    const openUrl = () => {
       url = urlInput.value.trim(); if (!url) return;
-      try { const ctx = context(); stop(); dropStream(); begin(openSource({ kind: 'copc', url }, ctx)); } catch (e) { updateStatus(String(e)); }
+      try { const ctx = context(); stop(); dropStream(); restartLoading = openUrl; begin(openSource({ kind: 'copc', url }, ctx)); } catch (e) { updateStatus(String(e)); }
     };
+    loadUrl.onclick = openUrl;
     remoteActions.append(loadUrl); sourceRow.after(urlRow, remoteActions);
     const remoteHint = document.createElement('p'); remoteHint.className = 'hint panel-note'; remoteHint.textContent = t('COPC requires HTTP Range and CORS. CRS is read from the file; the selected CRS is a fallback. The memory budget estimates cloud buffers and decoder reserve, excluding the map. Detailed points load as you zoom in.', 'COPC требует HTTP Range и CORS. Система координат берётся из файла, выбранная выше — запасной вариант. Бюджет оценивает буферы облака и резерв декодера, без памяти карты. При приближении загружаются более детальные уровни.'); info.append(remoteHint);
     const indexRow = document.createElement('label'); indexRow.className = 'server-line';
@@ -168,7 +169,7 @@ export function activate(api: PluginApi) {
     openIndex.onclick = loadIndex;
     const startAutomatic = () => {
       const entry = source(); if (!entry.automaticIndex) return;
-      try { const ctx = context(); stop(); dropStream(); begin(openSource({kind:'copc-grid',indexUrl:new URL(entry.automaticIndex,moduleBase).href},ctx)); } catch (e) { updateStatus(String(e)); }
+      try { const ctx = context(); stop(); dropStream(); restartLoading = startAutomatic; begin(openSource({kind:'copc-grid',indexUrl:new URL(entry.automaticIndex,moduleBase).href},ctx)); } catch (e) { updateStatus(String(e)); }
     };
     const refreshSource = () => {
       sourceSelect.value = sourceId;
@@ -241,7 +242,7 @@ export function activate(api: PluginApi) {
         updateStatus(t('Loading cancelled.', 'Загрузка отменена.'));
       }
     });
-    button(t('Clear', 'Убрать точки'), () => { stop(); dropStream(); cloud.clear(); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
+    button(t('Clear', 'Убрать точки'), () => { const restart = restartLoading; stop(); dropStream(); cloud.clear(); restartLoading = restart; setPaused(!!restart, true); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
     refreshSource();
     if (source().automaticIndex && !stream) startAutomatic();
     panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; stop(); toggle.set(false); });
