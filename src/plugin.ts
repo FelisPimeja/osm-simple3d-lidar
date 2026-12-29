@@ -3,7 +3,7 @@ import { sources } from './sources/catalog';
 import { openSource } from './sources/open';
 import { localTiles, loadTileIndex } from './sources/tiles';
 import type { SourceActivity, SourceContext, SourceSession } from './sources/types';
-import type { PluginView, PluginApi, PluginPanel } from './editor-api';
+import type { PluginView, PluginApi, PluginPanel, PluginBuilding } from './editor-api';
 import { MAX_BYTES } from './limits';
 
 /** Deliberately small, view-only prototype. No editing or automatic alignment. */
@@ -11,6 +11,14 @@ export function activate(api: PluginApi) {
   const ru = api.lang === 'ru', t = (en: string, ruText: string) => ru ? ruText : en;
   if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
+  if (!api.onBuildingChange || !cloud.setClip) throw new Error('Building clipping requires an updated editor. Reload the editor.');
+  let building: PluginBuilding | undefined, clipEnabled = false, clipRow: HTMLLabelElement | undefined, clipInput: HTMLInputElement | undefined;
+  const applyClip = () => {
+    if (clipRow) clipRow.hidden = !building;
+    if (clipInput) { clipInput.checked = clipEnabled; clipInput.disabled = !building?.polygons.length; }
+    cloud.setClip(clipEnabled && building?.polygons.length ? { polygons: building.polygons, buffer: 2 } : undefined);
+  };
+  api.onBuildingChange(value => { building = value; applyClip(); });
   const moduleBase = new URL('.', import.meta.url);
   let panel: PluginPanel | undefined, worker: Worker | undefined, disposed = false, ticket = 0;
   let download: AbortController | undefined;
@@ -63,6 +71,12 @@ export function activate(api: PluginApi) {
     enableTerrain.textContent = t('Enable 3D terrain', 'Включить 3D-рельеф');
     enableTerrain.onclick = () => api.setTerrainEnabled(true);
     terrainActions.append(enableTerrain); terrainPrompt.append(terrainHint, terrainActions); body.append(terrainPrompt);
+    clipRow = document.createElement('label'); clipRow.className = 'toggle';
+    clipInput = document.createElement('input'); clipInput.type = 'checkbox';
+    clipInput.onchange = () => { clipEnabled = clipInput!.checked; applyClip(); };
+    clipRow.append(clipInput, t('Clip to building (+2 m)', 'Обрезать по зданию (+2 м)'));
+    clipRow.title = t('Show only points inside the building footprint and its 2 m buffer.', 'Показывать только точки внутри контура здания и буфера 2 м вокруг него.');
+    body.append(clipRow); applyClip();
     const sourceRow = document.createElement('label'); sourceRow.className = 'server-line';
     const sourceSelect = document.createElement('select'); sourceSelect.setAttribute('aria-label', t('LiDAR source', 'Источник LiDAR'));
     for (const entry of sources) { const option = document.createElement('option'); option.value = entry.id; option.textContent = t(...entry.name); sourceSelect.append(option); }
@@ -245,7 +259,7 @@ export function activate(api: PluginApi) {
     button(t('Clear', 'Убрать точки'), () => { const restart = restartLoading; stop(); dropStream(); cloud.clear(); restartLoading = restart; setPaused(!!restart, true); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
     refreshSource();
     if (source().automaticIndex && !stream) startAutomatic();
-    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; stop(); toggle.set(false); });
+    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; clipRow = undefined; clipInput = undefined; stop(); toggle.set(false); });
   }, settings);
   return () => { disposed = true; indicator.clear(); stop(); dropStream(); panel?.close(); };
 }

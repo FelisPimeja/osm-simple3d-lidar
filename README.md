@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.6.4` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -125,3 +125,7 @@ There are at most four active files (fewer at small memory budgets), one shared 
 On an older editor, manual files and COPC URLs still work, while automatic discovery explicitly requests an editor update. Current snapshots must include `bounds` and `center`; no new renderer or decoder was added to the editor.
 
 Attribution: **Slovenian Environment Agency (ARSO), classified LiDAR point cloud, 2011–2015, CC BY 4.0**. COPC distribution: **Flai Open LiDAR Data**. [Dataset terms](https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/LSS_2011-2015/license/Lidar_pogoji_uporabe.pdf) confirm commercial/non-commercial use, sharing and processing with source/type/date attribution. No OSM edits or source tags are created automatically.
+
+## Clip to building (v0.7)
+
+Reload the updated editor. In building mode, **Clip to building (+2 m)** shows points within the focused building footprint and its 2 m horizontal buffer. Concave outlines, holes and multiple polygons are supported. Clipping follows building edits, newly streamed blocks and manual XY offsets. It changes displayed points only; cached point data remain available when unchecked. Outside building mode clipping is removed and the checkbox is hidden.

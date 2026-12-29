@@ -1,3 +1,4 @@
+export interface PluginBuilding { key: string; polygons: { outer: [number, number][]; inners: [number, number][][] }[] }
 export interface PluginView { matrix: number[]; width: number; height: number; zoom: number; bounds?: [number,number,number,number]; center?: [number,number] }
 /** The small API 1 surface consumed by this plugin; no editor runtime dependency. */
 export interface PluginPanel {
@@ -8,6 +9,7 @@ export interface PluginPanel {
 }
 export interface PluginApi {
   lang: string;
+  onBuildingChange(cb: (building: PluginBuilding | undefined) => void): void;
   createStatusIndicator(name: string): {
     set(message: { text: string; state?: 'loading' | 'ready' | 'idle' | 'error'; detail?: string }): void;
     clear(): void;
@@ -21,6 +23,7 @@ export interface PluginApi {
     setOffset(offset: [number, number, number]): void;
     setPointSize(size: number | { mode: 'adaptive'; diameter: number; minPixels?: number; maxPixels?: number }): void;
     setVisible(on: boolean): void;
+    setClip(clip?: { polygons: PluginBuilding['polygons']; buffer: number }): void;
     clear(): void;
     fit(bounds?: [number, number, number, number]): void;
   };
