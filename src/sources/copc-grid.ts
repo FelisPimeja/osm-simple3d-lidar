@@ -34,8 +34,12 @@ export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [n
       for(const a of [0,1])for(const b of [0,1])for(const z of [-100,3200]){corners.set(project.world((x+a)*size,(y+b)*size,z),i);i+=4;}
       if(!intersectsRegion(corners,view,offset))return [];
       const screen=screenBox(corners,view,offset);if(!screen)return [];
-      return [{cell,screen,retained:retained.has(cell.join('/'))}];
-    }).sort((a,b)=>a.screen.distance-b.screen.distance || a.screen.depth-b.screen.depth || Number(b.retained)-Number(a.retained) || b.screen.area-a.screen.area)
+      // Tall discovery boxes can all cross the near plane at close zoom and
+      // outrank the file under the viewport. Prefer actual horizontal coverage.
+      const area=Math.max(0,Math.min((x+1)*size,hi[0])-Math.max(x*size,lo[0]))*Math.max(0,Math.min((y+1)*size,hi[1])-Math.max(y*size,lo[1]));
+      const coverage=area/Math.max(1,Math.min(size*size,(hi[0]-lo[0])*(hi[1]-lo[1])));
+      return [{cell,screen,coverage,retained:retained.has(cell.join('/'))}];
+    }).sort((a,b)=>b.coverage-a.coverage || a.screen.distance-b.screen.distance || a.screen.depth-b.screen.depth || Number(b.retained)-Number(a.retained) || b.screen.area-a.screen.area)
     .slice(0,limit).map(v=>v.cell);
 }
 type Entry={stream: CopcStream; ids: Set<string>; activity?: SourceActivity; error?: string};

@@ -1,3 +1,4 @@
+import { loadPreferences, savePreferences } from './preferences';
 import { categorySettings } from './categories';
 import { coordinateSystems, resolveCrs } from './crs';
 import { sources } from './sources/catalog';
@@ -9,6 +10,7 @@ import { MAX_BYTES } from './limits';
 
 /** Deliberately small, view-only prototype. No editing or automatic alignment. */
 export function activate(api: PluginApi) {
+  const preferences = loadPreferences();
   const ru = api.lang === 'ru', t = (en: string, ruText: string) => ru ? ruText : en;
   if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
@@ -31,11 +33,15 @@ export function activate(api: PluginApi) {
   let activity: SourceActivity | undefined;
   let paused = false, pauseButton: HTMLButtonElement | undefined, restartLoading: (() => void) | undefined;
   const setPaused = (value: boolean, reload = false) => { paused = value; if (pauseButton) pauseButton.textContent = value ? reload ? t('Load again', 'Загрузить снова') : t('Resume loading', 'Продолжить загрузку') : t('Cancel loading', 'Отменить загрузку'); };
-  let offsets: [number, number, number] = [0, 0, 0], size = 2, crs = 'EPSG:27700';
+  let offsets: [number, number, number] = [...preferences.offsets], size = 2, crs = 'EPSG:27700';
   let automatic = true, spacing = 0.15;
   let stream: SourceSession | undefined, view: PluginView | undefined, url = '', indexUrl = '', memory = 128;
-  let sourceId = 'local', customCrs = '', loadedAttribution: string | undefined;
+  let sourceId = sources.some(s=>s.id===preferences.sourceId) ? preferences.sourceId : 'local', customCrs = '', loadedAttribution: string | undefined;
   const source = () => sources.find(s => s.id === sourceId)!;
+  crs = source().crs ?? crs;
+  const persist = () => { if (!disposed) savePreferences({...preferences, enabled:visible, offsets:[...offsets], sourceId}); };
+  cloud.setOffset(offsets);
+  cloud.setHiddenClasses(preferences.hiddenClasses);
   const selectedCrs = () => resolveCrs(crs === 'custom' ? customCrs : crs);
   if (!api.onViewChange || !cloud.setChunk) throw new Error('COPC support requires an updated editor. Reload the editor.');
   const sourceView = (v: PluginView): PluginView => {
@@ -60,13 +66,13 @@ export function activate(api: PluginApi) {
   const offsetSettings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
-    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); if (view) stream?.setView(sourceView(view), offsets); },
+    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; persist(); cloud.setOffset(offsets); if (view) stream?.setView(sourceView(view), offsets); },
   });
-  const settings = categorySettings(offsetSettings, ru, classes => cloud.setHiddenClasses(classes));
+  const settings = categorySettings(offsetSettings, ru, classes => { preferences.hiddenClasses=classes; persist(); cloud.setHiddenClasses(classes); }, preferences.hiddenClasses);
   let terrainPrompt: HTMLElement | undefined;
   api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
   const toggle = api.addOverlayToggle('lidar', t('LiDAR points (prototype)', 'Точки LiDAR (прототип)'), t('Open LAS/LAZ and adjust its position', 'Открыть LAS/LAZ и настроить положение'), on => {
-    visible = on; cloud.setVisible(on); renderStatus();
+    visible = on; persist(); cloud.setVisible(on); renderStatus();
     if (!on) { stream?.pause(); panel?.close(); return; }
     stream?.resume(); setPaused(false);
     if (panel) return;
@@ -208,7 +214,7 @@ export function activate(api: PluginApi) {
         : t('Choose a LAS/LAZ file or open the Lamlash sample.', 'Выберите LAS/LAZ-файл или откройте пример Lamlash.'));
       customRow.hidden = crs !== 'custom';
     };
-    sourceSelect.onchange = () => { stop(); dropStream(); cloud.clear(); sourceId = sourceSelect.value; const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); if (entry.automaticIndex) startAutomatic(); };
+    sourceSelect.onchange = () => { stop(); dropStream(); cloud.clear(); sourceId = sourceSelect.value; persist(); const entry = source(); if (entry.crs) select.value = crs = entry.crs; if (entry.indexUrl) indexInput.value = indexUrl = entry.indexUrl; file.value = ''; refreshSource(); if (entry.automaticIndex) startAutomatic(); };
     const sample = document.createElement('button');
     sample.textContent = t('Open Lamlash sample (3.7 MiB)', 'Открыть пример Lamlash (3,7 МиБ)');
     const loadSample = async () => {
@@ -220,7 +226,7 @@ export function activate(api: PluginApi) {
         if (!response.ok) throw new Error(`Lamlash: HTTP ${response.status}`);
         const blob = await response.blob();
         if (disposed || ticket !== current) return;
-        select.value = crs = 'EPSG:27700'; sourceId = 'local'; refreshSource();
+        select.value = crs = 'EPSG:27700'; sourceId = 'local'; persist(); refreshSource();
         await loadFile(new File([blob], 'lamlash-st-georges.laz'));
       } catch (error) { if (ticket === current) { updateStatus(String(error)); stop(); } }
     };
@@ -265,5 +271,6 @@ export function activate(api: PluginApi) {
     if (source().automaticIndex && !stream) startAutomatic();
     panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; stop(); toggle.set(false); });
   }, settings);
+  if (preferences.enabled) toggle.set(true);
   return () => { disposed = true; indicator.clear(); stop(); dropStream(); panel?.close(); };
 }

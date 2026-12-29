@@ -6,8 +6,8 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
-1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.6` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+1. In updated editors, open **Personal settings → Plugins → Official** and enable **LiDAR points**.
+2. Older editors without the catalog entry can connect `FelisPimeja/osm-simple3d-lidar@v0.7.7` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -158,4 +158,10 @@ Point-cloud clipping now follows the editor’s Show Surroundings control (Shift
 
 ## Point categories (v0.7.6)
 
-Expand LiDAR layer settings in **Map layers → Plugin layers** to toggle unclassified points, ground, low/medium/high vegetation, buildings, water, noise and other classes. All categories start enabled; **Show all categories** resets the filters. Filters apply immediately to cached and newly loaded LAS/LAZ, tile and COPC data without downloading them again, and combine with Show Surroundings clipping. They persist for the current plugin session. Missing classification is treated as unclassified; classification errors in source data are retained. Update the editor to use this feature.
+Expand LiDAR layer settings in **Map layers → Plugin layers** to toggle unclassified points, ground, low/medium/high vegetation, buildings, water, noise and other classes. All categories start enabled; **Show all categories** resets the filters. Filters apply immediately to cached and newly loaded LAS/LAZ, tile and COPC data without downloading them again, and combine with Show Surroundings clipping. Selected categories, XYZ offsets, source selection and layer visibility are saved in this browser and restored after reloading. Automatic sources resume when the layer is restored; local files must be selected again. Missing classification is treated as unclassified; classification errors in source data are retained. Update the editor to use this feature.
+
+## Reloading and close-up coverage (v0.7.7)
+
+The plugin stores category filters, XYZ offsets, layer visibility and the selected source in browser localStorage. Restoring an enabled automatic source resumes its visible-area loading. Local file contents and downloaded points are not stored. Storage failures leave the current session usable. These preferences belong to the browser profile and editor origin, rather than the OSM account.
+
+At close zoom, COPC file discovery prioritizes horizontal overlap with the visible area before ranking tall 3D discovery boxes. This prevents nearby files whose bounding boxes cross the camera near plane from displacing the file directly under the viewport. The point and file budgets remain bounded.

@@ -11,22 +11,23 @@ export const categories = [
 ];
 type Settings = { el: HTMLElement; title: string; filtered(): boolean; sync?(): void };
 /** Compose category toggles with the editor's standard offset controls. */
-export function categorySettings(offset: Settings, ru: boolean, change: (hidden: number[]) => void): Settings {
+export function categorySettings(offset: Settings, ru: boolean, change: (hidden: number[]) => void, initial: readonly number[] = []): Settings {
   const el=document.createElement('div'); el.className='basemap-imagery';
   const heading=document.createElement('p'); heading.className='hint'; heading.textContent=ru?'Категории точек':'Point categories';
   el.append(heading);
-  const hidden=new Set<number>(), inputs: { input: HTMLInputElement; classes: number[] }[]=[];
+  const hidden=new Set<number>(initial), inputs: { input: HTMLInputElement; classes: number[] }[]=[];
   for(const category of categories){
     const row=document.createElement('label');row.className='toggle';
-    const input=document.createElement('input');input.type='checkbox';input.checked=true;
+    const input=document.createElement('input');input.type='checkbox';input.checked=!category.classes.every(id=>hidden.has(id));input.indeterminate=category.classes.some(id=>hidden.has(id))&&input.checked;
     input.onchange=()=>{
+      input.indeterminate=false;
       for(const id of category.classes)if(input.checked)hidden.delete(id);else hidden.add(id);
       change([...hidden]);
     };
     row.append(input,category.name[ru?1:0]);el.append(row);inputs.push({input,classes:category.classes});
   }
   const reset=document.createElement('button');reset.type='button';reset.textContent=ru?'Показать все категории':'Show all categories';
-  reset.onclick=()=>{hidden.clear();for(const {input}of inputs)input.checked=true;change([]);el.dispatchEvent(new Event('change',{bubbles:true}));};
+  reset.onclick=()=>{hidden.clear();for(const {input}of inputs){input.checked=true;input.indeterminate=false;}change([]);el.dispatchEvent(new Event('change',{bubbles:true}));};
   el.append(reset,offset.el);
   return {el,title:ru?'Настройки слоя LiDAR':'LiDAR layer settings',filtered:()=>hidden.size>0||offset.filtered(),sync:()=>offset.sync?.()};
 }

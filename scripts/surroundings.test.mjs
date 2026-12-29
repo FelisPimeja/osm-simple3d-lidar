@@ -9,7 +9,7 @@ try {
   const polygons=[{outer:[[15,46],[15.001,46],[15,46.001]],inners:[]}];
   const originalDocument=globalThis.document;globalThis.document=documentStub;
   const clips=[];let changed;
-  const dispose=activate({lang:'en',addPointCloudOverlay:()=>({setClip:v=>clips.push(v),setPointSize(){},setChunk(){},setHiddenClasses(){}}),
+  const dispose=activate({lang:'en',addPointCloudOverlay:()=>({setClip:v=>clips.push(v),setPointSize(){},setChunk(){},setHiddenClasses(){},setOffset(){}}),
    onBuildingChange:cb=>{changed=cb;cb({key:'w1',polygons,surroundingsShown:true})},
    onViewChange(){},onTerrainChange(){},createStatusIndicator:()=>({clear(){}}),
    createOffsetSettings:()=>({el:document.createElement('div'),filtered:()=>false}),addOverlayToggle:()=>({set(){}})});

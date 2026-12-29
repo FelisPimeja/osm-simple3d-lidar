@@ -17,6 +17,8 @@ try {
    inputs[4].checked=true;inputs[4].onchange();assert.deepEqual(updates.at(-1),[7,18]);
    settings.el.children.at(-2).onclick();assert.deepEqual(updates.at(-1),[]);assert.ok(inputs.every(input=>input.checked));assert.equal(settings.filtered(),false);
    offset.filtered=()=>true;assert.equal(settings.filtered(),true);
+   const restored=categorySettings(offset,false,()=>{},[2,5]);
+   assert.equal(restored.el.children[2].children[0].checked,false);assert.equal(restored.el.children[5].children[0].checked,false);assert.equal(restored.filtered(),true);
    const codes=categories.flatMap(c=>c.classes);assert.equal(codes.length,256);assert.equal(new Set(codes).size,256);
   }finally{globalThis.document=original}
  });

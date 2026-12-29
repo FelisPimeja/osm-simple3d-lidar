@@ -65,4 +65,11 @@ try{
    grid.setView({...view,zoom:14},[0,0,0]);grid.refresh();assert.equal(grid.entries.size,0);
   }finally{grid.dispose();globalThis.fetch=originalFetch}
  });
+ test('close pitched camera keeps the file under the viewport ahead of neighbouring tall boxes',async()=>{
+  const close=JSON.parse(await readFile(new URL('./highzoom-view.json',import.meta.url)));
+  for(const limit of [1,4]){
+   const selected=selectGridTiles(index,close,[0,0,0],limit,new Set(['460/101','461/102','462/100','462/101']));
+   assert.deepEqual(selected[0],[461,101]);
+  }
+ });
 }finally{await vite.close()}
