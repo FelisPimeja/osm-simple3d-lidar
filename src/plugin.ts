@@ -12,7 +12,7 @@ export function activate(api: PluginApi) {
   if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
   if (!api.onBuildingChange || !cloud.setClip) throw new Error('Building clipping requires an updated editor. Reload the editor.');
-  let building: PluginBuilding | undefined, clipEnabled = false, clipRow: HTMLLabelElement | undefined, clipInput: HTMLInputElement | undefined;
+  let building: PluginBuilding | undefined, clipEnabled = true, clipRow: HTMLLabelElement | undefined, clipInput: HTMLInputElement | undefined;
   const applyClip = () => {
     if (clipRow) clipRow.hidden = !building;
     if (clipInput) { clipInput.checked = clipEnabled; clipInput.disabled = !building?.polygons.length; }

@@ -37,6 +37,8 @@ try{
   for(const s of sessions){s.cloud.setChunk('same-key',{positions:new Float32Array(3)});s.resident.set('same-key',{node:{key:'same-key',depth:0,pointCount:1,corners:new Float64Array([0,0,0,1e-6])},used:0,spacing:1});}
   assert.equal(chunks.size,4);
   grid.setBudget(64);assert.equal(grid.entries.size,1);assert.equal(chunks.size,1);
+  const retained=[...grid.entries.values()][0].stream;
+  grid.setView({...view,zoom:15.53},[0,0,0]);grid.refresh();assert.equal(grid.entries.size,1);assert.equal([...grid.entries.values()][0].stream,retained);assert.equal(chunks.size,1);
   grid.setView({...view,zoom:14},[0,0,0]);grid.refresh();assert.equal(grid.entries.size,0);assert.equal(chunks.size,0);assert.match(reports.at(-1)[0],/zoom in/);
   grid.dispose();globalThis.fetch=originalFetch;
  });
@@ -45,5 +47,22 @@ try{
   const a=selectGridTiles(index,focused,[0,0,0]);
   const b=selectGridTiles(index,{...focused,zoom:21,bounds:[14.50,46.055,14.51,46.065]},[0,0,0]);
   assert.ok(a.length>=1&&a.length<=4);assert.deepEqual(a,b);
+ });
+ test('focused building loads below zoom 16 and retains its sessions through the horizon zoom case',()=>{
+  const chunks=new Map(),reports=[],cloud={setChunk:(id,data)=>chunks.set(id,data),removeChunk:id=>chunks.delete(id),setChunkVisible(){},clear:()=>chunks.clear(),fit(){},setData(){},setPointSize(){},setOffset(){},setVisible(){}};
+  const grid=new CopcGrid('https://example.test/index.json',{cloud,workerUrl:new URL('https://example.test/worker.js'),crs:'EPSG:3794',memory:128,report:(...args)=>reports.push(args)});
+  const originalFetch=globalThis.fetch;globalThis.fetch=async()=>{throw new Error('test: no network')};
+  grid.index=index;grid.schedule=()=>{};
+  const focused={...view,zoom:15.53,region:[14.5049,46.0599,14.5051,46.0601]};
+  try{
+   grid.setView(focused,[0,0,0]);grid.refresh();assert.ok(grid.entries.size>0);
+   const sessions=new Map([...grid.entries].map(([key,e])=>[key,e.stream]));
+   for(const zoom of [16.38,15.53,14,18]){
+    grid.setView({...focused,zoom},[0,0,0]);grid.refresh();
+    assert.equal(grid.entries.size,sessions.size);
+    for(const [key,e]of grid.entries)assert.equal(e.stream,sessions.get(key),'same building retains its loaded session');
+   }
+   grid.setView({...view,zoom:14},[0,0,0]);grid.refresh();assert.equal(grid.entries.size,0);
+  }finally{grid.dispose();globalThis.fetch=originalFetch}
  });
 }finally{await vite.close()}

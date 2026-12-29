@@ -24,7 +24,7 @@ export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [n
     return convert.inverse([x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI]);
   };
   const [w,s,e,n]=view.region ?? view.bounds,points=[[w,s],[w,n],[e,s],[e,n],[(w+e)/2,s],[(w+e)/2,n],[w,(s+n)/2],[e,(s+n)/2]].map(([x,y])=>native(x,y));
-  const center=native(...view.center),lo=[0,1].map(a=>Math.min(...points.map(p=>p[a]))),hi=[0,1].map(a=>Math.max(...points.map(p=>p[a]))),size=index.cellSize;
+  const lo=[0,1].map(a=>Math.min(...points.map(p=>p[a]))),hi=[0,1].map(a=>Math.max(...points.map(p=>p[a]))),size=index.cellSize;
   const project=projector(index.crs);
   // The geographic envelope discovers candidates; the 3D frustum selects actual visible files.
   // A conservative national elevation range includes foreground tiles on sloping terrain.
@@ -70,9 +70,12 @@ export class CopcGrid implements SourceSession {
   private refresh(){
     if(!this.active||this.disposed||!this.index||!this.view)return;
     if(!this.view.bounds||!this.view.center){this.context.report('Automatic tiles require an updated editor. Reload the editor.');return;}
-    const cells=this.view.zoom>=16?selectGridTiles(this.index,this.view,this.offset,Math.min(4,Math.max(1,Math.floor((this.memory-48)/16))),new Set(this.entries.keys())):[],wanted=new Set(cells.map(c=>c.join('/')));
+    // A focused building bounds the source area even when a pitched camera reports
+    // a low map zoom. In overview, keep loaded sessions through small zoom changes.
+    const loadArea=!!this.view.region || this.view.zoom>=(this.entries.size ? 15 : 16);
+    const cells=loadArea?selectGridTiles(this.index,this.view,this.offset,Math.min(4,Math.max(1,Math.floor((this.memory-48)/16))),new Set(this.entries.keys())):[],wanted=new Set(cells.map(c=>c.join('/')));
     for(const [key,e]of this.entries)if(!wanted.has(key)){e.stream.dispose();this.entries.delete(key);}
-    if(this.view.zoom<16){this.pool.cancel();this.context.report('LSS/ARSO: zoom in to level 16 to load visible tiles.');return;}
+    if(!loadArea){this.pool.cancel();this.context.report('LSS/ARSO: zoom in to level 16 to load visible tiles.');return;}
     this.planned=Math.max(1,cells.length);
     // Shrink existing allocations before adding new sessions, preserving the aggregate budget.
     for(const e of this.entries.values()){e.stream.setBudget(this.memory);e.stream.setView(this.view,this.offset);}
