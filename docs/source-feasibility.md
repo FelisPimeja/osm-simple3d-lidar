@@ -1,5 +1,7 @@
 # CLSS and PNOA 3D source feasibility
 
+For the later USA/England/Netherlands/France investigation, see [Additional streaming LiDAR sources](streaming-sources.md).
+
 Checked after the v0.4.0 COPC release and updated for v0.5.0. Slovenia local-tile profiles are implemented; automatic discovery from CLSS and rendering of PNOA meshes remain pending.
 
 | Source | Confirmed delivery | Integration path |

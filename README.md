@@ -2,15 +2,27 @@
 
 A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/FelisPimeja/osm-simple3d-editor). Reads local LAS/LAZ files and streams remote COPC point clouds by URL, displaying them using the editor's point-cloud API. The editor does not depend on this repository or its decoding libraries.
 
+## AI assistance
+
+This plugin is developed with substantial AI assistance, including implementation, documentation and tests, using [OpenAI Codex](https://openai.com/codex/) / ChatGPT. The project maintainer sets the requirements and direction and is responsible for reviewing, testing and releasing changes. AI-generated code can contain mistakes; this remains an experimental, view-only tool. Bug reports and feedback from real mapping sessions are welcome.
+
 ## Install
 
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
-1. In updated editors, open **Personal settings → Plugins → Official** and enable **LiDAR points**.
-2. Older editors without the catalog entry can connect `FelisPimeja/osm-simple3d-lidar@v0.7.8` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository.
-3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
-4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
-5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
+1. Open the editor menu, choose **General**, then **Personal settings → Plugins…**.
+
+   <img src="docs/images/open-plugin-settings.png" alt="General settings: the Plugins link under Personal settings" width="392">
+
+2. Under **Official**, enable **LiDAR points**. The version shown in the screenshot is an example; the catalog selects the current approved release.
+
+   <img src="docs/images/enable-lidar-plugin.png" alt="Official plugins: LiDAR points enabled" width="486">
+
+3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)** to show the cloud and open its source panel. The “prototype” layer label is retained in the current release.
+4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Slovenia — LSS / ARSO tiles** loads visible data automatically; local files must be selected manually. **Open Lamlash sample** is available for a first test. Select the file CRS when opening local data.
+5. The source panel opens in the right column. When terrain is off it offers **Enable 3D terrain**. **Automatic** point sizing adjusts to screen density; **Pixels** keeps a fixed manual size. Expand the LiDAR layer settings in **Map layers** to filter point categories or adjust east/north/elevation offsets. Selected categories, offsets, source selection and layer visibility are saved in this browser. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the source panel leaves the cloud visible; closing it hides the cloud. Disabling the plugin frees its resources.
+
+Older editors without the catalog entry can connect `FelisPimeja/osm-simple3d-lidar@v0.7.8` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 
@@ -25,6 +37,14 @@ All release assets are checked in under `dist/`; the editor loads the manifest a
 - View only: no measurements, snapping, edits, inferred tags, automatic alignment, or automatic registration.
 
 The bundled [Lamlash sample](public/samples/README.md) contains 663,010 points around St George's Church. Data: © Crown copyright Scottish Government, Open Government Licence v3.0. The sample is separate from the software's ISC licence.
+
+## Feedback
+
+Please [open an issue](https://github.com/FelisPimeja/osm-simple3d-lidar/issues) for bugs or feature requests. For rendering/loading problems, include the plugin and editor versions, source name, camera/map URL, relevant category filters and XYZ offsets, and a screenshot or reproduction steps.
+
+## Additional data sources
+
+See the [streaming-source shortlist](docs/streaming-sources.md) for NOAA and USGS in the USA, Environment Agency in England, AHN in the Netherlands, and IGN in France. It includes licence references, checked COPC URLs, browser-access results and integration work still needed. These are research candidates, not additional automatic source presets in this release.
 
 ## Development
 
