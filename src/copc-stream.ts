@@ -1,15 +1,16 @@
+import type { CopcRegion } from './copc-region';
 import type { SourceActivity } from './sources/types';
 import { Copc } from 'copc';
 import type { PluginApi, PluginView } from './editor-api';
 import { readRange } from './range';
 import { intersectsRegion, nodeCorners, pointCapacity, projector, screenBox, selectNodes, type Bounds3, type StreamNode, type PageNode } from './copc-plan';
-export type Decoded = { origin: [number, number, number]; positions: Float32Array; colors: Uint8Array; spacing: number };
+export type Decoded = { origin: [number, number, number]; positions: Float32Array; colors: Uint8Array; spacing: number; region?: string; sampled?: boolean };
 export interface CopcOptions {
   pointLimit?: () => number;
   blockLimit?: () => number;
   metadataBytes?: number;
   run?: (task: () => Promise<void>) => Promise<void>;
-  decode?: (node: StreamNode, buffer: Uint8Array, copc: Awaited<ReturnType<typeof Copc.create>>, crs: string, zScale: number, maxPoints?: number) => Promise<Decoded>;
+  decode?: (node: StreamNode, buffer: Uint8Array, copc: Awaited<ReturnType<typeof Copc.create>>, crs: string, zScale: number, maxPoints?: number, region?: CopcRegion) => Promise<Decoded>;
 }
 type Cloud = ReturnType<PluginApi['addPointCloudOverlay']>;
 /** Single-flight decoder, bounded metadata and LRU of independently disposable GPU blocks. */
@@ -32,7 +33,7 @@ export class CopcStream {
   private metadata = new Map<number, { data: Awaited<ReturnType<typeof Copc.loadHierarchyPage>>; bytes: number; used: number }>();
   private ready = false;
   private starting = false;
-  private resident = new Map<string, { node: StreamNode; used: number; spacing: number; zoom?: number; data?: Decoded }>();
+  private resident = new Map<string, { node: StreamNode; used: number; spacing: number; zoom?: number; data?: Decoded; region?: string }>();
   private failed = new Set<string>();
   private pageAttempts = new Set<number>();
   private bounds?: [number, number, number, number];
@@ -67,7 +68,7 @@ export class CopcStream {
     if (this.view && this.copc) {
       const ratio = this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]);
       const wanted = new Set(this.select(this.capacity(), ratio).selected.map(n => n.key));
-      for (const key of this.resident.keys()) this.cloud.setChunkVisible(key, this.show(this.resident.get(key)!));
+      for (const key of this.resident.keys()) this.cloud.setChunkVisible(key, true);
       this.evict(this.capacity(), wanted);
     }
     this.schedule();
@@ -79,7 +80,7 @@ export class CopcStream {
   stats() {
     const ratio = this.copc ? this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]) : 0;
     const plan = this.view && this.copc ? this.select(this.capacity(),ratio) : { selected: [], limited: false };
-    const shown = [...this.resident.values()].filter(v=>this.show(v));
+    const shown = [...this.resident.values()];
     return { limited: plan.limited, points: shown.reduce((s,v)=>s+v.node.pointCount,0), resident: [...this.resident.values()].reduce((s,v)=>s+v.node.pointCount,0), blocks: this.resident.size, depth: Math.max(0,...shown.map(v=>v.node.depth)), spacing: Math.min(...shown.filter(v=>!this.view || screenBox(v.node.corners,this.view,this.offset)).map(v=>v.spacing)) };
   }
   private resizeCache(capacity:number) {
@@ -89,22 +90,32 @@ export class CopcStream {
       if(!item.data)continue;
       const target=Math.max(1,Math.floor(item.node.pointCount*capacity/total));
       if(target>=item.node.pointCount)continue;
-      const data=item.data, positions=new Float32Array(target*3),colors=new Uint8Array(target*3);
-      for(let i=0;i<target;i++){const j=Math.floor(i*item.node.pointCount/target)*3;positions.set(data.positions.subarray(j,j+3),i*3);colors.set(data.colors.subarray(j,j+3),i*3);}
-      const next={...data,positions,colors,spacing:data.spacing*Math.sqrt(item.node.pointCount/target)};
+      const next=this.sample(item.data,target);
       this.cloud.setChunk(key,next);item.data=next;item.spacing=next.spacing;item.node={...item.node,pointCount:target};
     }
   }
+  private sample(data: Decoded, target: number): Decoded {
+    const count=data.positions.length/3;
+    if(count<=target)return data;
+    const positions=new Float32Array(target*3),colors=new Uint8Array(target*3);
+    for(let i=0;i<target;i++){
+      const j=Math.floor(i*count/target)*3;
+      positions.set(data.positions.subarray(j,j+3),i*3);
+      colors.set(data.colors.subarray(j,j+3),i*3);
+    }
+    return {...data,positions,colors,sampled:true,spacing:target ? data.spacing*Math.sqrt(count/target) : Infinity};
+  }
+  private regionKey() { return this.view?.region ? JSON.stringify([this.view.region,this.offset.slice(0,2)]) : ''; }
   private capacity() { return Math.max(0,Math.min(pointCapacity(this.budget),this.options.pointLimit?.() ?? Infinity)); }
   private select(capacity: number,ratio: number) {
     const perNode=Math.max(1,Math.floor(capacity/4));
-    const candidates=[...this.nodes.values()].map(n=>({...n,sourcePointCount:n.pointCount,pointCount:this.resident.get(n.key)?.node.pointCount ?? Math.min(n.pointCount,perNode)}));
-    const plan = selectNodes(candidates,this.view!,this.offset,ratio,capacity,new Set([...this.resident].filter(([,v])=>this.show(v)).map(([key])=>key))), limit = this.options.blockLimit?.() ?? 128;
-    if(plan.selected.some(n=>(n.sourcePointCount ?? n.pointCount)>n.pointCount))plan.limited=true;
+    const candidates=[...this.nodes.values()].map(n=>({...n,sourcePointCount:n.pointCount,pointCount:this.resident.has(n.key) && (this.resident.get(n.key)?.region ?? '')===this.regionKey() ? this.resident.get(n.key)!.node.pointCount : Math.min(n.pointCount,perNode)}));
+    const plan = selectNodes(candidates,this.view!,this.offset,ratio,capacity,new Set(this.resident.keys())), limit = this.options.blockLimit?.() ?? 128;
+    if(plan.selected.some(n=>{const cached=this.resident.get(n.key);return cached?.region===this.regionKey() && cached.data?.sampled!==undefined ? cached.data.sampled : (n.sourcePointCount ?? n.pointCount)>n.pointCount;}))plan.limited=true;
     if(plan.selected.length>limit){plan.selected=plan.selected.slice(0,limit);plan.limited=true;}
     return plan;
   }
-  private show(item: { zoom?: number }) { return !this.view || item.zoom === undefined || this.view.zoom >= item.zoom - .75; }
+
   private schedule() {
     if (!this.active || this.disposed || this.timer) return;
     this.timer = setTimeout(() => { this.timer = undefined; void this.pump(); }, 150);
@@ -165,15 +176,16 @@ export class CopcStream {
 
   private decode(node: StreamNode, buffer: Uint8Array): Promise<Decoded> {
     const maxPoints=node.pointCount, raw={...node,pointCount:node.sourcePointCount ?? node.pointCount};
-    if (this.options.decode) return this.options.decode(raw,buffer,this.copc!,this.copc!.wkt || this.fallback,this.project!.zScale,maxPoints);
+    const region=this.view?.region ? {bounds:[...this.view.region] as CopcRegion['bounds'],offset:[...this.offset] as CopcRegion['offset']} : undefined, signature=this.regionKey();
+    if (this.options.decode) return this.options.decode(raw,buffer,this.copc!,this.copc!.wkt || this.fallback,this.project!.zScale,maxPoints,region).then(data=>({...data,region:signature}));
     if (!this.worker) {
       const blob = URL.createObjectURL(new Blob([`import ${JSON.stringify(this.workerUrl.href)};`], { type: 'text/javascript' }));
       try { this.worker = new Worker(blob, { type: 'module' }); } finally { URL.revokeObjectURL(blob); }
     }
     return new Promise((resolve, reject) => {
       this.worker!.onerror = e => reject(new Error(e.message));
-      this.worker!.onmessage = e => e.data.error ? reject(new Error(e.data.error)) : resolve(e.data);
-      this.worker!.postMessage({ kind: 'copc-node', buffer: buffer.buffer, node:raw, maxPoints, header: this.copc!.header, crs: this.copc!.wkt || this.fallback, zScale: this.project!.zScale }, [buffer.buffer]);
+      this.worker!.onmessage = e => e.data.error ? reject(new Error(e.data.error)) : resolve({...e.data,region:signature});
+      this.worker!.postMessage({ kind: 'copc-node', buffer: buffer.buffer, node:raw, maxPoints, region, header: this.copc!.header, crs: this.copc!.wkt || this.fallback, zScale: this.project!.zScale }, [buffer.buffer]);
     });
   }
   private evict(capacity: number, wanted: Set<string>, incoming = 0) {
@@ -194,10 +206,10 @@ export class CopcStream {
       const capacity = this.capacity(), ratio = this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]);
       const plan = this.select(capacity, ratio);
       const wanted = new Set(plan.selected.map(n => n.key));
-      for (const [key, item] of this.resident) { this.cloud.setChunkVisible(key, this.show(item)); if (wanted.has(key)) item.used = ++this.clock; }
-      const next = plan.selected.find(n => !this.resident.has(n.key) && !this.failed.has(n.key));
+      for (const [key, item] of this.resident) { this.cloud.setChunkVisible(key, true); if (wanted.has(key)) item.used = ++this.clock; }
+      const next = plan.selected.find(n => (!this.resident.has(n.key) || (this.resident.get(n.key)!.region ?? '') !== this.regionKey()) && !this.failed.has(n.key));
       const count = this.evict(capacity, wanted);
-      const shown = [...this.resident.values()].filter(v => this.show(v));
+      const shown = [...this.resident.values()];
       const spacing = Math.min(...shown.filter(v=>screenBox(v.node.corners,this.view!,this.offset)).map(v => v.spacing));
       this.report(`COPC: ${shown.reduce((s, v) => s + v.node.pointCount, 0).toLocaleString()} points · ${shown.length} blocks · L${Math.max(0, ...shown.map(v => v.node.depth))} · ~${Math.ceil(32 + count * 96 / 1048576)} / ${this.budget} MiB${plan.limited ? ' · detail limited by budget' : ''}${next ? ' · loading…' : ''}`, Number.isFinite(spacing) ? spacing : undefined,next?{phase:'loading',target:next.key}:undefined);
       if (next) {
@@ -209,13 +221,19 @@ export class CopcStream {
           if ((next.sourcePointCount ?? next.pointCount) * this.copc!.header.pointDataRecordLength > 32 * 1048576) throw new Error('COPC node exceeds decoder memory reserve');
           const bytes = await readRange(this.url, next.pointDataOffset, next.pointDataOffset + next.pointDataLength, signal);
           this.report(`COPC: decoding ${next.key}…`,undefined,{phase:'decoding',target:next.key});
-          const data = await this.decode(next, bytes);
+          let data = await this.decode(next, bytes);
           if (this.disposed) return;
           const currentWanted = new Set(this.view ? this.select(this.capacity(), ratio).selected.map(n => n.key) : []);
-          const stillWanted = !signal.aborted && this.active && currentWanted.has(next.key);
+          const stillWanted = !signal.aborted && this.active && currentWanted.has(next.key) && (data.region === undefined || data.region === this.regionKey());
           if (!stillWanted) { this.schedule(); return; }
-          this.evict(this.capacity(), currentWanted, next.pointCount);
-          this.cloud.setChunk(next.key, data); this.resident.set(next.key, { node: {...next,pointCount:data.positions ? data.positions.length/3 : next.pointCount}, used: ++this.clock, spacing: data.spacing, zoom: this.view!.zoom, data });
+          // Budgets can shrink while a fetch/decode job is in flight.
+          const reservedPoints=[...this.resident].filter(([key])=>key!==next.key && currentWanted.has(key)).reduce((sum,[,item])=>sum+item.node.pointCount,0);
+          const available=Math.max(0,this.capacity()-reservedPoints);
+          if(data.positions && data.positions.length/3>available)data=this.sample(data,available);
+          const count=data.positions ? data.positions.length/3 : next.pointCount;
+          this.evict(this.capacity(), currentWanted, Math.max(0,count-(this.resident.get(next.key)?.node.pointCount ?? 0)));
+          if(count)this.cloud.setChunk(next.key, data);else this.cloud.removeChunk(next.key);
+          this.resident.set(next.key, { node: {...next,pointCount:count}, used: ++this.clock, spacing: data.spacing, zoom: this.view!.zoom, data, region:this.regionKey() });
           this.retries.delete(next.key);
           };
           await (this.options.run ? this.options.run(task) : task());

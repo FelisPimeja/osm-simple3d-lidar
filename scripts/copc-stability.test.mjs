@@ -36,7 +36,7 @@ try {
    release();await pumping;
    assert.deepEqual([...kept.keys()],[next.key]);
    assert.ok([...stream.resident.values()].reduce((s,v)=>s+v.node.pointCount,0)<=stream.capacity());
-   stream.view={...view,zoom:18};await stream.pump();assert.equal(shown.get(next.key),false);
+   stream.view={...view,zoom:18};await stream.pump();assert.equal(shown.get(next.key),true,'cached detail remains visible after zooming out, not just marked as already loaded');
   }finally{stream.dispose();globalThis.fetch=original}
  });
  test('view changes received while busy trigger another pump even when the current request fails',async()=>{
@@ -81,5 +81,58 @@ try {
   assert.equal([...stream.resident.values()].reduce((s,v)=>s+v.node.pointCount,0),20);
   for(const item of stream.resident.values())assert.equal(item.data.positions.length,30);
   stream.dispose();
+ });
+ test('changing or removing the decode ROI reloads cropped nodes; zoom alone keeps them',async()=>{
+  const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
+  const {stream}=setup(),seen=[];stream.nodes.set('0-0-0-0',node('0-0-0-0',10,new Float64Array([.49,.49,0,1e-6,.51,.51,0,1e-6])));
+  stream.decode=CopcStream.prototype.decode.bind(stream);
+  stream.options.decode=async(n,b,c,crs,z,maxPoints,region)=>{seen.push(region);return {origin:[0,0,0],positions:new Float32Array(3),colors:new Uint8Array(3),spacing:1}};
+  try{
+   await stream.pump();assert.equal(seen.length,1);assert.equal(seen[0],undefined);
+   stream.setView({...view,region:[-.1,-.1,.1,.1]},[0,0,0]);await stream.pump();assert.equal(seen.length,2);assert.deepEqual(seen[1].bounds,[-.1,-.1,.1,.1]);
+   stream.setView({...view,zoom:17,region:[-.1,-.1,.1,.1]},[0,0,0]);await stream.pump();assert.equal(seen.length,2);assert.equal(stream.stats().points,1);
+   stream.setView({...view,region:[-.1,-.1,.1,.1]},[2,0,50]);await stream.pump();assert.equal(seen.length,3);assert.deepEqual(seen[2].offset,[2,0,50]);
+   stream.setView({...view,region:[-.1,-.1,.1,.1]},[2,0,100]);await stream.pump();assert.equal(seen.length,3,'Z offset does not change the horizontal crop');
+   stream.setView(view,[0,0,0]);await stream.pump();assert.equal(seen.length,4);assert.equal(seen[3],undefined);
+  }finally{stream.dispose();globalThis.fetch=original}
+ });
+ test('empty ROI blocks are completed without uploading empty point geometry',async()=>{
+  const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
+  const {stream,kept}=setup();stream.nodes.set('0-0-0-0',node('0-0-0-0'));
+  stream.decode=async()=>({origin:[0,0,0],positions:new Float32Array(),colors:new Uint8Array(),spacing:Infinity});
+  try{await stream.pump();assert.equal(kept.size,0);assert.equal(stream.resident.size,1);assert.equal(stream.stats().points,0);await stream.pump();assert.equal(kept.size,0);}
+  finally{stream.dispose();globalThis.fetch=original}
+ });
+ test('local cache sampling marks formerly complete ROI data as budget limited',()=>{
+  const {stream}=setup(),n=node('0-0-0-0',20);
+  stream.nodes.set(n.key,n);
+  stream.resident.set(n.key,{node:n,used:1,spacing:1,region:'',data:{origin:[0,0,0],positions:new Float32Array(60),colors:new Uint8Array(60),spacing:1,sampled:false}});
+  try{stream.resizeCache(10);assert.equal(stream.resident.get(n.key).data.sampled,true);assert.equal(stream.stats().limited,true);}
+  finally{stream.dispose()}
+ });
+ test('shrinking the budget during decoding bounds the uploaded result',async()=>{
+  const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
+  const {stream}=setup();stream.nodes.set('0-0-0-0',node('0-0-0-0',100));
+  let release,entered;const waiting=new Promise(r=>entered=r);
+  stream.decode=async n=>{entered();await new Promise(r=>release=r);return {origin:[0,0,0],positions:new Float32Array(n.pointCount*3),colors:new Uint8Array(n.pointCount*3),spacing:1}};
+  try{
+   const pumping=stream.pump();await waiting;
+   stream.options.pointLimit=()=>2;stream.setBudget(64);release();await pumping;
+   assert.equal(stream.stats().resident,2);assert.equal(stream.resident.get('0-0-0-0').data.sampled,true);
+  }finally{stream.dispose();globalThis.fetch=original}
+ });
+ test('a region change while decoding discards stale cropped geometry and retries',async()=>{
+  const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
+  const {stream,kept}=setup();stream.nodes.set('0-0-0-0',node('0-0-0-0',10,new Float64Array([.49,.49,0,1e-6,.51,.51,0,1e-6])));
+  stream.decode=CopcStream.prototype.decode.bind(stream);
+  let release,entered;const waiting=new Promise(r=>entered=r);
+  stream.options.decode=async()=>{entered();await new Promise(r=>release=r);return {origin:[0,0,0],positions:new Float32Array(3),colors:new Uint8Array(3),spacing:1}};
+  try{
+   const pumping=stream.pump();await waiting;
+   stream.setView({...view,region:[-.1,-.1,.1,.1]},[0,0,0]);release();await pumping;
+   assert.equal(kept.size,0);assert.equal(stream.resident.size,0);
+   stream.options.decode=async()=>({origin:[0,0,0],positions:new Float32Array(3),colors:new Uint8Array(3),spacing:1});
+   await stream.pump();assert.equal(kept.size,1);
+  }finally{stream.dispose();globalThis.fetch=original}
  });
 } finally {await vite.close()}

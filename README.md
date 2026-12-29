@@ -132,7 +132,7 @@ Reload the updated editor. In building mode, **Clip to building (+2 m)** shows p
 
 ## Stable detail while moving (v0.7.1)
 
-Loaded blocks receive priority at the same octree depth and a lower LOD exit threshold. Cached blocks stay displayed during rotation and small zoom changes; after zooming out by more than 0.75 levels they can be hidden again. The shared memory/block limits still apply. Replacement evicts old geometry only after the new block has decoded, immediately before upload. Visible-file discovery also has a small retention margin to avoid switching files near a grid boundary.
+Loaded blocks receive priority at the same octree depth and a lower LOD exit threshold. Cached blocks stay displayed during rotation and zooming, until evicted under the memory/block limits. The shared memory/block limits still apply. Replacement evicts old geometry only after the new block has decoded, immediately before upload. Visible-file discovery also has a small retention margin to avoid switching files near a grid boundary.
 
 Camera updates no longer continually postpone the loader; updates received while busy request a subsequent pass. A failed block does not stop other pending work. Temporary block/hierarchy failures retry automatically up to three times with 1/2/4-second delays; Resume allows another attempt. The point count includes retained displayed blocks, which may extend beyond the viewport or building clip.
 
@@ -143,3 +143,5 @@ File selection now tests conservative 3D tile bounds against the camera frustum 
 With **Clip to building** enabled, the building’s buffered geographic extent also constrains file and octree discovery. The same building keeps its tile set during zoom, and the memory budget is spent on that area. Clipping still uses the exact polygon in the renderer; the discovery extent is a conservative rectangle.
 
 Dense nodes are uniformly sampled in the Worker to fit a bounded share of the point budget, rather than rejected wholesale. Raw compressed nodes still obey the existing fetch/decoder limits. If a tile’s share shrinks, its cached decoded geometry can be resampled locally without a network round trip, retaining spatial coverage. Sampling is indicated by **detail limited by budget**; it trades density for coverage and does not guarantee every original point is shown.
+
+With building clipping enabled, the Worker filters decoded points to a conservative rectangle around the building before sampling. The point budget therefore prioritizes the building area; exact polygon clipping remains in the editor. Changing the building region or manual XY offset reloads cropped blocks; changing zoom alone keeps them. Geographic search padding is approximately one metre regardless of the source CRS units. If the budget shrinks during decoding, the result is sampled again before upload.

@@ -1,3 +1,4 @@
+import { nativeRegion, type CopcRegion } from './copc-region';
 import { Las } from 'copc';
 import { createLazPerf } from 'laz-perf';
 import lazPerfWasm from 'laz-perf/lib/web/laz-perf.wasm?url';
@@ -8,7 +9,7 @@ import { MAX_TILE_BYTES } from './sources/fetch';
 import { MAX_BYTES } from './limits';
 
 let laz: ReturnType<typeof createLazPerf> | undefined;
-self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer: ArrayBuffer; crs: string; zScale?: number; maxPoints?: number; header?: import('copc').Las.Header; node?: import('copc').Hierarchy.Node }>) => {
+self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer: ArrayBuffer; crs: string; zScale?: number; maxPoints?: number; region?: CopcRegion; header?: import('copc').Las.Header; node?: import('copc').Hierarchy.Node }>) => {
   try {
     const { buffer, crs } = event.data;
     if (event.data.kind === 'copc-node') {
@@ -17,13 +18,21 @@ self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer
       laz ??= createLazPerf({ locateFile: () => lazPerfWasm });
       const decoded = await Las.PointData.decompressChunk(new Uint8Array(buffer), { ...header, pointCount: node.pointCount }, await laz);
       const view = Las.View.create(decoded, header, [], ['X', 'Y', 'Z', 'Classification']);
-      const quota=Math.max(1,Math.min(view.pointCount,Math.floor(event.data.maxPoints ?? view.pointCount))), step=Math.max(1,Math.ceil(view.pointCount/quota)), shown=Math.ceil(view.pointCount/step);
-      const source = new Float64Array(shown * 3), colors = new Uint8Array(shown * 3);
       const x = view.getter('X'), y = view.getter('Y'), z = view.getter('Z'), classification = view.getter('Classification');
+      const inside=event.data.region ? nativeRegion(crs,event.data.region) : undefined;
+      let matched=view.pointCount;
+      if(inside){matched=0;for(let i=0;i<view.pointCount;i++)if(inside(x(i),y(i)))matched++;}
+      if(!matched){self.postMessage({id,origin:[0,0,0],positions:new Float32Array(),colors:new Uint8Array(),spacing:Infinity,sampled:false});return;}
+      const quota=Math.max(1,Math.min(matched,Math.floor(event.data.maxPoints ?? matched))), step=Math.max(1,Math.ceil(matched/quota)), shown=Math.ceil(matched/step);
+      const source = new Float64Array(shown * 3), colors = new Uint8Array(shown * 3);
       const palette: Record<number, number[]> = { 2: [180, 145, 95], 3: [140, 200, 80], 4: [70, 180, 65], 5: [35, 145, 50], 6: [245, 100, 75], 9: [70, 150, 245] };
-      for (let i = 0, out=0; i < view.pointCount; i+=step,out++) { source.set([x(i), y(i), z(i)], out * 3); colors.set(palette[classification(i)] ?? [210, 210, 210], out * 3); }
+      for (let i = 0, ordinal=0, out=0; i < view.pointCount; i++) {
+        const a=x(i),b=y(i);if(inside&&!inside(a,b))continue;
+        if(ordinal++%step)continue;
+        source.set([a,b,z(i)],out*3);colors.set(palette[classification(i)] ?? [210,210,210],out*3);out++;
+      }
       const data = projectPoints(source, crs, event.data.zScale ?? 1);
-      self.postMessage({ id, ...data, colors, spacing: estimatePointSpacing(data.positions) }, { transfer: [data.positions.buffer, colors.buffer] });
+      self.postMessage({ id, ...data, colors, sampled:shown<matched, spacing: estimatePointSpacing(data.positions) }, { transfer: [data.positions.buffer, colors.buffer] });
       return;
     }
     if (event.data.kind === 'tile') {
