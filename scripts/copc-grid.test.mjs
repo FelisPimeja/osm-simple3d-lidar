@@ -4,7 +4,7 @@ import {createServer} from 'vite';
 import {readFile} from 'node:fs/promises';
 const vite=await createServer({configFile:false,server:{middlewareMode:true,ws:false,watch:null},appType:'custom'});
 try{
- const {parseCopcGrid,selectGridTiles,CopcGrid}=await vite.ssrLoadModule('/src/sources/copc-grid.ts');
+ const {parseCopcGrid,selectGridTiles,CopcGrid,tileShares}=await vite.ssrLoadModule('/src/sources/copc-grid.ts');
  const {CopcPool}=await vite.ssrLoadModule('/src/sources/copc-pool.ts');
  const index=parseCopcGrid(JSON.parse(await readFile(new URL('../public/sources/slovenia-lss.json',import.meta.url))));
  const {projector}=await vite.ssrLoadModule('/src/copc-plan.ts');
@@ -71,5 +71,10 @@ try{
    const selected=selectGridTiles(index,close,[0,0,0],limit,new Set(['460/101','461/102','462/100','462/101']));
    assert.deepEqual(selected[0],[461,101]);
   }
+ });
+ test('visible file receives most of the point budget while margins remain bounded',async()=>{
+  const close=JSON.parse(await readFile(new URL('./highzoom-view.json',import.meta.url)));
+  const cells=selectGridTiles(index,close,[0,0,0]),shares=tileShares(index,close,[0,0,0],cells);
+  assert.ok(shares.get('461/101')>.8);assert.ok([...shares.values()].every(s=>s>0));assert.ok(Math.abs([...shares.values()].reduce((a,b)=>a+b,0)-1)<1e-10);
  });
 }finally{await vite.close()}

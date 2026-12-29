@@ -144,4 +144,19 @@ try {
    assert.deepEqual([...data.classifications],[2,3,6,9]);
   }finally{stream.dispose()}
  });
+ test('near detailed branch takes budget before a distant coarse sibling, retaining additive parents',()=>{
+  const root=node('0-0-0-0',10,corners(0,.9)),near=node('1-0-0-0',10,corners(0,.6)),detail=node('2-0-0-0',10,corners(0,.5)),far=node('1-1-0-0',10,corners(.6,.1));
+  const plan=selectNodes([root,near,far,detail],view,[0,0,0],.1,30,new Set([far.key]));
+  assert.deepEqual(plan.selected.map(n=>n.key),[root.key,near.key,detail.key]);assert.equal(plan.limited,true);
+ });
+ test('a previously sampled node refines after its budget grows without repeatedly decoding the same quota',async()=>{
+  const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
+  const {stream}=setup();stream.nodes.set('0-0-0-0',node('0-0-0-0',100));let calls=0;
+  stream.decode=async n=>{calls++;return {origin:[0,0,0],positions:new Float32Array(n.pointCount*3),colors:new Uint8Array(n.pointCount*3),spacing:1,sampled:true}};
+  try{
+   await stream.pump();assert.equal(stream.stats().points,7);assert.equal(calls,1);
+   stream.options.pointLimit=()=>120;stream.setBudget(64);await stream.pump();assert.equal(stream.stats().points,30);assert.equal(calls,2);
+   await stream.pump();assert.equal(calls,2);
+  }finally{stream.dispose();globalThis.fetch=original}
+ });
 } finally {await vite.close()}

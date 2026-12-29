@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {createServer} from 'vite';
 const vite=await createServer({configFile:false,server:{middlewareMode:true,ws:false,watch:null},appType:'custom'});
 try {
- const {nativeRegion}=await vite.ssrLoadModule('/src/copc-region.ts');
+ const {nativeRegion,decodeBounds}=await vite.ssrLoadModule('/src/copc-region.ts');
  const {createProjection}=await vite.ssrLoadModule('/src/crs.ts');
  test('native ROI includes the narrow boundary strip and compensates manual XY shifts',()=>{
   const p=createProjection('EPSG:3794'),ll=p.convert.forward([462008,102370]);
@@ -19,5 +19,13 @@ try {
   assert.equal(inside(15.1,46),false);
   assert.equal(inside(15,46.1),false);
   assert.equal(inside(15.010005,46),true);
+ });
+ test('viewport decode crop includes a stable margin, follows zoom, and preserves exact building regions',()=>{
+  const view={bounds:[10.101,45.101,10.111,45.111]};const bounds=decodeBounds(view);
+  assert.ok(bounds[0]<view.bounds[0]&&bounds[1]<view.bounds[1]&&bounds[2]>view.bounds[2]&&bounds[3]>view.bounds[3]);
+  assert.deepEqual(decodeBounds({bounds:view.bounds.map(v=>v+1e-8)}),bounds);
+  const close=decodeBounds({bounds:[10.105,45.105,10.106,45.106]});assert.ok(close[2]-close[0]<bounds[2]-bounds[0]);
+  assert.deepEqual(decodeBounds({region:view.bounds,bounds:[0,0,1,1]}),view.bounds);
+  assert.equal(decodeBounds({bounds:[-180,-85,180,85]}),undefined);
  });
 } finally {await vite.close()}

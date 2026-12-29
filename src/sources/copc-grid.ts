@@ -42,6 +42,20 @@ export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [n
     }).sort((a,b)=>b.coverage-a.coverage || a.screen.distance-b.screen.distance || a.screen.depth-b.screen.depth || Number(b.retained)-Number(a.retained) || b.screen.area-a.screen.area)
     .slice(0,limit).map(v=>v.cell);
 }
+/** Give most of the bounded budget to files overlapping the viewport, retaining a small margin. */
+export function tileShares(index:CopcGridIndex,view:PluginView,offset:[number,number,number],cells:[number,number][]) {
+  const bounds=view.region??view.bounds,weights=new Map<string,number>();
+  if(!bounds||!cells.length)return weights;
+  const convert=createProjection(index.crs).convert,[w,s,e,n]=bounds;
+  const scale=1/(2*Math.PI*6371008.8*Math.cos((s+n)/2*Math.PI/180));
+  const native=(lng:number,lat:number)=>convert.inverse([lng-offset[0]*scale*360,Math.atan(Math.sinh(Math.PI*(1-2*((1-Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))/Math.PI)/2+offset[1]*scale))))*180/Math.PI]);
+  const points=[[w,s],[w,n],[e,s],[e,n]].map(([lng,lat])=>native(lng,lat));
+  const lo=[0,1].map(a=>Math.min(...points.map(p=>p[a]))),hi=[0,1].map(a=>Math.max(...points.map(p=>p[a]))),size=index.cellSize;
+  const areas=cells.map(([x,y])=>Math.max(0,Math.min((x+1)*size,hi[0])-Math.max(x*size,lo[0]))*Math.max(0,Math.min((y+1)*size,hi[1])-Math.max(y*size,lo[1])));
+  const total=areas.reduce((a,b)=>a+b,0);
+  cells.forEach((cell,i)=>weights.set(cell.join('/'),total ? .1/cells.length+.9*areas[i]/total : 1/cells.length));
+  return weights;
+}
 type Entry={stream: CopcStream; ids: Set<string>; activity?: SourceActivity; error?: string};
 export class CopcGrid implements SourceSession {
   private index?: CopcGridIndex;
@@ -55,6 +69,7 @@ export class CopcGrid implements SourceSession {
   private disposed=false;
   private memory:number;
   private planned=1;
+  private shares=new Map<string,number>();
   private pool:CopcPool;
   constructor(private indexUrl:string,private context:SourceContext){this.memory=context.memory;this.pool=new CopcPool(context.workerUrl);}
   async start(){
@@ -81,6 +96,7 @@ export class CopcGrid implements SourceSession {
     for(const [key,e]of this.entries)if(!wanted.has(key)){e.stream.dispose();this.entries.delete(key);}
     if(!loadArea){this.pool.cancel();this.context.report('LSS/ARSO: zoom in to level 16 to load visible tiles.');return;}
     this.planned=Math.max(1,cells.length);
+    this.shares=tileShares(this.index,this.view,this.offset,cells);
     // Shrink existing allocations before adding new sessions, preserving the aggregate budget.
     for(const e of this.entries.values()){e.stream.setBudget(this.memory);e.stream.setView(this.view,this.offset);}
     for(const [x,y]of cells){
@@ -89,7 +105,7 @@ export class CopcGrid implements SourceSession {
       const owned={...cloud,setData:()=>{throw Error('Grid clouds use incremental blocks');},setChunk:(id:string,data:Parameters<typeof cloud.setChunk>[1])=>{cloud.setChunk(prefix+id,data);ids.add(id);},removeChunk:(id:string)=>{cloud.removeChunk(prefix+id);ids.delete(id);},setChunkVisible:(id:string,on:boolean)=>cloud.setChunkVisible(prefix+id,on),clear:()=>{for(const id of ids)cloud.removeChunk(prefix+id);ids.clear();},fit:()=>{}};
       const url=httpUrl(this.index.urlTemplate.replace('{x}',String(x)).replace('{y}',String(y)),this.index.baseUrl);
       const entry:Entry={ids,stream:undefined!};
-      entry.stream=new CopcStream(url,this.index.crs,owned,this.context.workerUrl,(text,spacing,activity)=>{if(this.disposed||this.entries.get(key)!==entry)return;entry.activity=activity;if(/Error:|Failed|HTTP|exceeds|Unsupported/.test(text))entry.error=text;this.report();},this.memory,{pointLimit:()=>Math.floor(this.capacity()/Math.max(1,this.entries.size,this.planned)),blockLimit:()=>Math.floor(128/Math.max(1,this.entries.size,this.planned)),metadataBytes:2*1048576,run:this.pool.run,decode:this.pool.decode});
+      entry.stream=new CopcStream(url,this.index.crs,owned,this.context.workerUrl,(text,spacing,activity)=>{if(this.disposed||this.entries.get(key)!==entry)return;entry.activity=activity;if(/Error:|Failed|HTTP|exceeds|Unsupported/.test(text))entry.error=text;this.report();},this.memory,{pointLimit:()=>Math.floor(this.capacity()*(this.shares.get(key)??1/this.planned)),blockLimit:()=>Math.max(1,Math.floor(128*(this.shares.get(key)??1/this.planned))),metadataBytes:2*1048576,run:this.pool.run,decode:this.pool.decode});
       this.entries.set(key,entry);entry.stream.setView(this.view,this.offset);void entry.stream.start();
     }
     this.report();

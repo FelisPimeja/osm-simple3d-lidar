@@ -78,19 +78,21 @@ export function selectNodes(nodes: StreamNode[], view: PluginView, offset: [numb
     const screen = screenBox(node.corners, view, offset);
     if (!screen || (node.depth > 0 && screen.pixels * rootRatio * 2 < (retained.has(node.key) ? 1.4 : 2))) return [];
     return [{ node, screen }];
-  }).sort((a, b) => a.node.depth - b.node.depth || Number(retained.has(b.node.key)) - Number(retained.has(a.node.key)) || a.screen.distance - b.screen.distance || a.screen.depth-b.screen.depth || b.screen.pixels - a.screen.pixels || a.node.key.localeCompare(b.node.key));
-  const selected: StreamNode[] = []; const chosen = new Set<string>(), known = new Map(nodes.map(n => [n.key, n])); let count = 0, limited = false;
-  for (const { node } of visible) {
-    if (!node.pointCount) continue;
-    const [d, x, y, z] = node.key.split('-').map(Number);
-    let missing = false;
-    for (let depth = d - 1; depth >= 0; depth--) {
-      const shift = 2 ** (d - depth), key = [depth, Math.floor(x / shift), Math.floor(y / shift), Math.floor(z / shift)].join('-');
-      if (known.get(key)?.pointCount && !chosen.has(key)) { missing = true; break; }
+  }).sort((a,b)=>b.screen.pixels*(retained.has(b.node.key)?1.1:1)/(1+b.screen.distance)-a.screen.pixels*(retained.has(a.node.key)?1.1:1)/(1+a.screen.distance) || a.screen.depth-b.screen.depth || a.node.depth-b.node.depth || a.node.key.localeCompare(b.node.key));
+  const selected: StreamNode[] = [], chosen = new Set<string>(), known = new Map(nodes.map(n => [n.key, n]));
+  let count=0,limited=false;
+  for(const {node} of visible){
+    if(!node.pointCount || chosen.has(node.key))continue;
+    // COPC is additive: include the branch's ancestors before buying its detail.
+    const [d,x,y,z]=node.key.split('-').map(Number),branch: StreamNode[]=[];
+    for(let depth=0;depth<d;depth++){
+      const shift=2**(d-depth),key=[depth,Math.floor(x/shift),Math.floor(y/shift),Math.floor(z/shift)].join('-'),parent=known.get(key);
+      if(parent?.pointCount&&!chosen.has(key))branch.push(parent);
     }
-    if (missing) { limited = true; continue; }
-    if (count + node.pointCount > capacity || selected.length >= MAX_BLOCKS) { limited = true; continue; }
-    selected.push(node); chosen.add(node.key); count += node.pointCount;
+    branch.push(node);
+    const cost=branch.reduce((sum,n)=>sum+n.pointCount,0);
+    if(count+cost>capacity||selected.length+branch.length>MAX_BLOCKS){limited=true;continue;}
+    for(const n of branch){selected.push(n);chosen.add(n.key);}count+=cost;
   }
-  return { selected, limited };
+  return {selected,limited};
 }

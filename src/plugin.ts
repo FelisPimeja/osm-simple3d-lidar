@@ -53,7 +53,7 @@ export function activate(api: PluginApi) {
   api.onBuildingChange(value => { building = value; applyClip(); });
   api.onViewChange(v => { view = v; stream?.setView(sourceView(v), offsets); });
   const dropStream = () => { restartLoading = undefined; stream?.dispose(); stream = undefined; loadedAttribution = undefined; };
-  const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
+  const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 1.15, screenDensity: true, minPixels: 1, maxPixels: 6 } : size);
   applyPointSize();
   const renderStatus = () => {
     if (!visible || disposed) { indicator.clear(); return; }

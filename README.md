@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. In updated editors, open **Personal settings → Plugins → Official** and enable **LiDAR points**.
-2. Older editors without the catalog entry can connect `FelisPimeja/osm-simple3d-lidar@v0.7.7` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Older editors without the catalog entry can connect `FelisPimeja/osm-simple3d-lidar@v0.7.8` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -165,3 +165,9 @@ Expand LiDAR layer settings in **Map layers → Plugin layers** to toggle unclas
 The plugin stores category filters, XYZ offsets, layer visibility and the selected source in browser localStorage. Restoring an enabled automatic source resumes its visible-area loading. Local file contents and downloaded points are not stored. Storage failures leave the current session usable. These preferences belong to the browser profile and editor origin, rather than the OSM account.
 
 At close zoom, COPC file discovery prioritizes horizontal overlap with the visible area before ranking tall 3D discovery boxes. This prevents nearby files whose bounding boxes cross the camera near plane from displacing the file directly under the viewport. The point and file budgets remain bounded.
+
+## Screen density and visible-area refinement (v0.7.8)
+
+Automatic sizing uses projected screen density to limit crowded footprints, with a 1–6 CSS pixel range. A bounded sample of displayed points estimates local density; hidden classes and building clipping are respected. Fixed Pixels mode retains its manual size. This requires an updated editor for the screen-density cap.
+
+COPC decoding crops to a padded, quantized viewport area before sampling in map mode. Minor camera movements reuse that area; approaching or moving beyond it refines the new area. Nodes and hierarchy pages are prioritized by projected detail error, including distance, while retaining the additive ancestors. Most of the file budget goes to files overlapping the viewport; surrounding files retain a small share. Previously sampled nodes can refine when their allocation increases. Point, block and decoder limits still apply: this improves visible density but does not promise every source point or remove occluded/background returns.

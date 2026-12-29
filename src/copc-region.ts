@@ -1,3 +1,4 @@
+import type { PluginView } from './editor-api';
 import { createProjection } from './crs';
 export interface CopcRegion { bounds:[number,number,number,number]; offset:[number,number,number] }
 /** Conservative native-coordinate search bounds; exact polygon clipping remains in the renderer. */
@@ -15,4 +16,14 @@ export function nativeRegion(crs:string,region:CopcRegion) {
   const loX=Math.min(...points.map(p=>p[0])),hiX=Math.max(...points.map(p=>p[0]));
   const loY=Math.min(...points.map(p=>p[1])),hiY=Math.max(...points.map(p=>p[1]));
   return (x:number,y:number)=>x>=loX&&x<=hiX&&y>=loY&&y<=hiY;
+}
+
+/** Padded, quantized viewport crop: small camera changes reuse decoded blocks. */
+export function decodeBounds(view?: PluginView): [number,number,number,number] | undefined {
+  if(view?.region)return [...view.region];
+  if(!view?.bounds)return;
+  const [w,s,e,n]=view.bounds;
+  if(![w,s,e,n].every(Number.isFinite)||e<=w||n<=s||e-w>30||n-s>30)return;
+  const dx=2**Math.floor(Math.log2(Math.max(e-w,1e-8))),dy=2**Math.floor(Math.log2(Math.max(n-s,1e-8)));
+  return [Math.max(-180,(Math.floor(w/dx)-1)*dx),Math.max(-85,(Math.floor(s/dy)-1)*dy),Math.min(180,(Math.ceil(e/dx)+1)*dx),Math.min(85,(Math.ceil(n/dy)+1)*dy)];
 }

@@ -21,7 +21,7 @@ export interface PluginApi {
     removeChunk(id: string): void;
     setChunkVisible(id: string, on: boolean): void;
     setOffset(offset: [number, number, number]): void;
-    setPointSize(size: number | { mode: 'adaptive'; diameter: number; minPixels?: number; maxPixels?: number }): void;
+    setPointSize(size: number | { mode: 'adaptive'; diameter: number; screenDensity?: boolean; minPixels?: number; maxPixels?: number }): void;
     setVisible(on: boolean): void;
     setHiddenClasses(classes: readonly number[]): void;
     setClip(clip?: { polygons: PluginBuilding['polygons']; buffer: number }): void;
