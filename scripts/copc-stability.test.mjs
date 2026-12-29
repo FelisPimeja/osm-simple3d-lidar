@@ -135,4 +135,13 @@ try {
    await stream.pump();assert.equal(kept.size,1);
   }finally{stream.dispose();globalThis.fetch=original}
  });
+ test('cache resampling preserves classification alignment',()=>{
+  const {stream}=setup();
+  try{
+   const data={origin:[0,0,0],positions:new Float32Array([0,0,0,1,1,1,2,2,2,3,3,3]),colors:new Uint8Array(12),classifications:new Uint8Array([2,3,6,9]),spacing:1};
+   const sampled=stream.sample(data,2);
+   assert.deepEqual([...sampled.positions],[0,0,0,2,2,2]);assert.deepEqual([...sampled.classifications],[2,6]);
+   assert.deepEqual([...data.classifications],[2,3,6,9]);
+  }finally{stream.dispose()}
+ });
 } finally {await vite.close()}

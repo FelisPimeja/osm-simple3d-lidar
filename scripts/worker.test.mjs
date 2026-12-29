@@ -30,6 +30,9 @@ test('built LAZ worker decodes and projects the real Lamlash sample', async () =
     assert.equal(result.count, 663010); assert.equal(result.shown, 663010);
     assert.equal(result.positions.length, result.shown * 3);
     assert.equal(result.colors.length, result.positions.length);
+    assert.equal(result.classifications.length,result.shown);
+    assert.ok(result.classifications.some(c=>c===2),'sample retains ground classification');
+    assert.ok(result.classifications.some(c=>c===6),'sample retains building classification');
     assert.ok(result.positions.every(Number.isFinite));
     assert.ok(Math.abs(result.origin[0] + 5.1208) < 0.001);
     assert.ok(Math.abs(result.origin[1] - 55.5392) < 0.001);
@@ -40,6 +43,8 @@ test('built LAZ worker decodes and projects the real Lamlash sample', async () =
     assert.equal(tile.error, undefined);
     assert.equal(tile.count, 663010); assert.equal(tile.shown, Math.ceil(663010 / 7));
     assert.ok(tile.positions.every(Number.isFinite));
+    assert.equal(tile.classifications.length,tile.shown);
+    for(let i=0;i<tile.shown;i++)assert.equal(tile.classifications[i],result.classifications[i*7],'class remains aligned with sampled record');
     assert.ok(Math.abs(tile.origin[0] - result.origin[0]) < 1e-8);
     assert.ok(Math.abs(tile.origin[1] - result.origin[1]) < 1e-8);
     assert.ok(Math.abs(tile.origin[2] - result.origin[2]) < 1e-5);

@@ -1,3 +1,4 @@
+import { categorySettings } from './categories';
 import { coordinateSystems, resolveCrs } from './crs';
 import { sources } from './sources/catalog';
 import { openSource } from './sources/open';
@@ -11,6 +12,7 @@ export function activate(api: PluginApi) {
   const ru = api.lang === 'ru', t = (en: string, ruText: string) => ru ? ruText : en;
   if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
+  if (!cloud.setHiddenClasses) throw new Error('LiDAR category filters require an updated editor. Reload the editor.');
   if (!api.onBuildingChange || !cloud.setClip) throw new Error('Building clipping requires an updated editor. Reload the editor.');
   let building: PluginBuilding | undefined;
   const clipEnabled = () => !!building?.polygons.length && !building.surroundingsShown;
@@ -55,11 +57,12 @@ export function activate(api: PluginApi) {
   };
   const updateStatus = (text: string, state?: SourceActivity) => { statusText = text; activity = state; renderStatus(); };
   const stop = () => { setPaused(false); ticket++; worker?.terminate(); worker = undefined; download?.abort(); download = undefined; activity = undefined; renderStatus(); };
-  const settings = api.createOffsetSettings({
+  const offsetSettings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
     onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); if (view) stream?.setView(sourceView(view), offsets); },
   });
+  const settings = categorySettings(offsetSettings, ru, classes => cloud.setHiddenClasses(classes));
   let terrainPrompt: HTMLElement | undefined;
   api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
   const toggle = api.addOverlayToggle('lidar', t('LiDAR points (prototype)', 'Точки LiDAR (прототип)'), t('Open LAS/LAZ and adjust its position', 'Открыть LAS/LAZ и настроить положение'), on => {

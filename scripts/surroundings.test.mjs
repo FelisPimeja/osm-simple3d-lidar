@@ -1,3 +1,4 @@
+import {documentStub} from './fake-dom.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createServer} from 'vite';
@@ -6,11 +7,12 @@ try {
  const {activate}=await vite.ssrLoadModule('/src/plugin.ts');
  test('cloud clipping follows initial surroundings, toggles, building edits and leaving focus',()=>{
   const polygons=[{outer:[[15,46],[15.001,46],[15,46.001]],inners:[]}];
+  const originalDocument=globalThis.document;globalThis.document=documentStub;
   const clips=[];let changed;
-  const dispose=activate({lang:'en',addPointCloudOverlay:()=>({setClip:v=>clips.push(v),setPointSize(){},setChunk(){}}),
+  const dispose=activate({lang:'en',addPointCloudOverlay:()=>({setClip:v=>clips.push(v),setPointSize(){},setChunk(){},setHiddenClasses(){}}),
    onBuildingChange:cb=>{changed=cb;cb({key:'w1',polygons,surroundingsShown:true})},
    onViewChange(){},onTerrainChange(){},createStatusIndicator:()=>({clear(){}}),
-   createOffsetSettings:()=>({}),addOverlayToggle:()=>({set(){}})});
+   createOffsetSettings:()=>({el:document.createElement('div'),filtered:()=>false}),addOverlayToggle:()=>({set(){}})});
   try {
    assert.equal(clips.at(-1),undefined);
    changed({key:'w1',polygons,surroundingsShown:false});assert.deepEqual(clips.at(-1),{polygons,buffer:2});
@@ -20,6 +22,6 @@ try {
    changed(undefined);assert.equal(clips.at(-1),undefined);
    changed({key:'w1',polygons});assert.deepEqual(clips.at(-1),{polygons,buffer:2});
    changed({key:'w1',polygons:[],surroundingsShown:false});assert.equal(clips.at(-1),undefined);
-  }finally{dispose()}
+  }finally{dispose();globalThis.document=originalDocument}
  });
 }finally{await vite.close()}

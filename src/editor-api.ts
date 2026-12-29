@@ -16,13 +16,14 @@ export interface PluginApi {
   };
   onViewChange(cb: (view: PluginView) => void): void;
   addPointCloudOverlay(): {
-    setData(data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array }): void;
-    setChunk(id: string, data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array }): void;
+    setData(data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array; classifications?: Uint8Array }): void;
+    setChunk(id: string, data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array; classifications?: Uint8Array }): void;
     removeChunk(id: string): void;
     setChunkVisible(id: string, on: boolean): void;
     setOffset(offset: [number, number, number]): void;
     setPointSize(size: number | { mode: 'adaptive'; diameter: number; minPixels?: number; maxPixels?: number }): void;
     setVisible(on: boolean): void;
+    setHiddenClasses(classes: readonly number[]): void;
     setClip(clip?: { polygons: PluginBuilding['polygons']; buffer: number }): void;
     clear(): void;
     fit(bounds?: [number, number, number, number]): void;

@@ -4,7 +4,7 @@ import { Copc } from 'copc';
 import type { PluginApi, PluginView } from './editor-api';
 import { readRange } from './range';
 import { intersectsRegion, nodeCorners, pointCapacity, projector, screenBox, selectNodes, type Bounds3, type StreamNode, type PageNode } from './copc-plan';
-export type Decoded = { origin: [number, number, number]; positions: Float32Array; colors: Uint8Array; spacing: number; region?: string; sampled?: boolean };
+export type Decoded = { origin: [number, number, number]; positions: Float32Array; colors: Uint8Array; classifications?: Uint8Array; spacing: number; region?: string; sampled?: boolean };
 export interface CopcOptions {
   pointLimit?: () => number;
   blockLimit?: () => number;
@@ -97,13 +97,14 @@ export class CopcStream {
   private sample(data: Decoded, target: number): Decoded {
     const count=data.positions.length/3;
     if(count<=target)return data;
-    const positions=new Float32Array(target*3),colors=new Uint8Array(target*3);
+    const positions=new Float32Array(target*3),colors=new Uint8Array(target*3),classifications=data.classifications ? new Uint8Array(target) : undefined;
     for(let i=0;i<target;i++){
       const j=Math.floor(i*count/target)*3;
       positions.set(data.positions.subarray(j,j+3),i*3);
       colors.set(data.colors.subarray(j,j+3),i*3);
+      if(classifications)classifications[i]=data.classifications![j/3];
     }
-    return {...data,positions,colors,sampled:true,spacing:target ? data.spacing*Math.sqrt(count/target) : Infinity};
+    return {...data,positions,colors,classifications,sampled:true,spacing:target ? data.spacing*Math.sqrt(count/target) : Infinity};
   }
   private regionKey() { return this.view?.region ? JSON.stringify([this.view.region,this.offset.slice(0,2)]) : ''; }
   private capacity() { return Math.max(0,Math.min(pointCapacity(this.budget),this.options.pointLimit?.() ?? Infinity)); }
