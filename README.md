@@ -18,11 +18,14 @@ Requires an editor build with the point-cloud API, docked panels, shared layer o
 
    <img src="docs/images/enable-lidar-plugin.png" alt="Official plugins: LiDAR points enabled" width="486">
 
-3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)** to show the cloud and open its source panel. The “prototype” layer label is retained in the current release.
-4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Slovenia — LSS / ARSO tiles** loads visible data automatically; local files must be selected manually. **Open Lamlash sample** is available for a first test. Select the file CRS when opening local data.
-5. The source panel opens in the right column. When terrain is off it offers **Enable 3D terrain**. **Automatic** point sizing adjusts to screen density; **Pixels** keeps a fixed manual size. Expand the LiDAR layer settings in **Map layers** to filter point categories or adjust east/north/elevation offsets. Selected categories, offsets, source selection and layer visibility are saved in this browser. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the source panel leaves the cloud visible; closing it hides the cloud. Disabling the plugin frees its resources.
+3. Open **Map layers → Plugin layers**. **Lidar data** is available everywhere. Expand its layer settings to use **Add LAS/LAZ file** or **Open Lamlash Sample**; both enable the layer and centre the map on the loaded cloud. Local files must be selected again after reloading.
+4. Automatic sources appear as separate layers where the **map centre** is inside actual file coverage: **Slovenia — LSS / ARSO tiles**, **USA — NOAA Southern Tampa Bay (2021)**, or **England — Environment Agency (2022)**. Check a layer to start streaming. An enabled source stays listed outside coverage so it can be switched off. Dataset gaps are preserved; an overall country bounding box is not used.
+5. Each layer’s settings contain **Point size**, **Settings**, **Source information**, category filters and XYZ offsets. Automatic sizes follow screen density; Pixels uses a fixed manual size. Enable terrain or adjust elevation manually to match source heights. **Show extent**, **Cancel/Resume loading** and **Clear** work from the same settings. There is no separate LiDAR panel.
+6. Lidar data also retains manual COPC-by-URL and downloaded CLSS/index workflows in its Source selector. Automatic sources have independent visibility, filters, offsets and streaming budgets, saved per browser/editor origin. Previous preferences migrate to the corresponding layer. Disabling the plugin frees every layer’s resources.
 
-Older editors without the catalog entry can connect `FelisPimeja/osm-simple3d-lidar@v0.7.8` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
+Version 0.7.9 requires the updated editor’s coverage-toggle API. Reload the current editor before enabling the plugin.
+
+Editors with the coverage-toggle API can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.9` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 
@@ -31,7 +34,7 @@ All release assets are checked in under `dist/`; the editor loads the manifest a
 - Local LAS/LAZ, LAS 1.0–1.4 and point formats 0–10; files up to 64 MiB.
 - Decoding and projection in a cancellable Worker using loaders.gl's `LAZRsLoader`.
 - At most one million points per local file, sampled by record stride when necessary; streaming sources have a two-million-point aggregate limit.
-- Shared CRS registry: British National Grid (EPSG:27700), Slovenia D96/TM (EPSG:3794), WGS84 (EPSG:4326), Web Mercator (EPSG:3857), or custom PROJ/WKT.
+- Shared CRS registry: British National Grid (EPSG:27700), Slovenia D96/TM (EPSG:3794), WGS84 / UTM 17N (EPSG:32617), WGS84 (EPSG:4326), Web Mercator (EPSG:3857), or custom PROJ/WKT.
 - Manual metre offsets and screen-space point size; colour by classification.
 - BNG uses an approximate Helmert transform, without OSTN15/OSGM15 datum grids. Source heights are retained; vertical datums are not transformed.
 - View only: no measurements, snapping, edits, inferred tags, automatic alignment, or automatic registration.
@@ -44,7 +47,7 @@ Please [open an issue](https://github.com/FelisPimeja/osm-simple3d-lidar/issues)
 
 ## Additional data sources
 
-See the [streaming-source shortlist](docs/streaming-sources.md) for NOAA and USGS in the USA, Environment Agency in England, AHN in the Netherlands, and IGN in France. It includes licence references, checked COPC URLs, browser-access results and integration work still needed. These are research candidates, not additional automatic source presets in this release.
+See the [streaming-source shortlist](docs/streaming-sources.md) for NOAA and USGS in the USA, Environment Agency in England, AHN in the Netherlands, and IGN in France. It includes licence references, checked COPC URLs, browser-access results and integration work still needed. Version 0.7.9 includes automatic NOAA Southern Tampa Bay (2021) and Environment Agency England (2022) profiles. These represent selected regional/year collections, not nationwide complete coverage. USGS, AHN and IGN remain research candidates.
 
 ## Development
 
@@ -53,9 +56,11 @@ npm ci
 npm test
 ```
 
+For opt-in network checks of candidate NOAA/England sources, run `npm run sources:probe -- all` after building. See the [integration investigation](docs/source-integration-plan.md); this is separate from the offline test suite. Regenerate the explicit file indices with `npm run sources:update-files`. See the [index format](docs/copc-file-index.md).
+
 `npm test` builds the plugin and its Worker, tests LAS header validation and projection precision, then decodes and projects the real Lamlash LAZ through the built Worker and WASM.
 
-`src/editor-api.ts` describes only the API surface consumed by this plugin; there is no import from an editor checkout. `src/plugin.ts` owns controls and file selection; `src/decode.ts` owns projection and validation; `src/worker.ts` owns decoding. The plugin and Worker are separate ES-module entries. A local Blob bootstrap imports the remote Worker, and all sample/WASM/chunk URLs resolve relative to the plugin's own modules. This supports an editor and plugin hosted on different origins.
+`src/editor-api.ts` describes only the API surface consumed by this plugin; there is no import from an editor checkout. `src/plugin.ts` owns per-layer controls and file selection; `src/decode.ts` owns projection and validation; `src/worker.ts` owns decoding. The plugin and Worker are separate ES-module entries. A local Blob bootstrap imports the remote Worker, and all sample/WASM/chunk URLs resolve relative to the plugin's own modules. This supports an editor and plugin hosted on different origins.
 
 For local testing, serve the repository over HTTPS with CORS enabled and add its `simple3d-plugin.json` URL as a custom plugin. The manifest references `dist/plugin.js`. `npm run dev` serves the repository over HTTP with CORS on port 5180; the editor's normal custom-plugin UI requires an HTTPS URL, so use an HTTPS reverse proxy for that flow. Rebuild after source changes.
 
@@ -73,15 +78,15 @@ This changes point footprints only; it does not interpolate a surface or add sur
 
 ## COPC by URL
 
-Choose **COPC by URL**, enter a direct `.copc.laz` URL and click **Open COPC URL**. The server must support byte ranges (206 responses) and allow CORS from the editor's origin, including the `Range` header. A server that returns the entire file is rejected. Ordinary remote LAZ and EPT are not COPC and are not supported by this URL loader. Public URLs and signed URLs work; cross-origin cookies are not sent.
+In **Lidar data** settings, choose **COPC by URL**, enter a direct `.copc.laz` URL and click **Open COPC URL**. The server must support byte ranges (206 responses) and allow CORS from the editor's origin, including the `Range` header. A server that returns the entire file is rejected. Ordinary remote LAZ and EPT are not COPC and are not supported by this URL loader. Public URLs and signed URLs work; cross-origin cookies are not sent.
 
 The plugin reads the LAS header, WKT and COPC hierarchy, fits the source extent, then requests only nodes intersecting the camera frustum, including height, pitch and manual XYZ offsets. CRS comes from the source WKT, falling back to the selected CRS only if WKT is absent. Horizontal and declared height units are converted to metres; vertical datums are not transformed. Terrain or a manual Z offset may be necessary, especially at close zooms.
 
-Levels are additive: coarse parent points remain visible while finer nodes arrive. Screen-space spacing drives refinement, with coarse nodes first and central nodes preferred at the same depth. Loading is debounced during camera movement and decoding runs one node at a time in a Worker. Obsolete decoded results are discarded. Closing the panel pauses requests and retains the bounded cache; reopening resumes. **Cancel loading** pauses the source and becomes **Resume loading**. **Clear**, selecting a local file or opening another URL releases the previous stream.
+Levels are additive: coarse parent points remain visible while finer nodes arrive. Screen-space spacing drives refinement, with coarse nodes first and central nodes preferred at the same depth. Loading is debounced during camera movement and decoding runs one node at a time in a Worker. Obsolete decoded results are discarded. Unchecking the layer pauses requests and retains the bounded cache; checking it resumes. Collapsing its settings leaves the cloud visible. **Cancel loading** pauses the source and becomes **Resume loading**. **Clear**, selecting a local file or opening another URL releases the previous stream.
 
 **Cloud memory (MiB)** defaults to 128, adjustable from 64 to 512. The estimate reserves 32 MiB for metadata/decoder work and conservatively counts 96 bytes per resident point, capped at two million points and 128 resident blocks. Hidden nodes form an LRU cache; they are removed, freeing editor CPU/GPU geometry, before new allocations exceed the point budget. Lowering the budget evicts surplus blocks. Hierarchy metadata has its own 8 MiB bound. This bounds retained cloud data, not the browser process, map tiles, driver allocations or garbage collector timing. The status shows points, blocks, deepest visible level, estimated usage and whether detail is limited by the budget.
 
-Each request is limited to 8 MiB, each hierarchy page to 1 MiB, and decoded LAS records for one node to 32 MiB. Sources with larger indivisible nodes/pages fail with an explicit error instead of bypassing these limits. Unsupported projections need further CRS support. No network source is bundled or treated as licensed for OSM tracing.
+Each request is limited to 8 MiB, each hierarchy page to 1 MiB, and decoded LAS records for one node to 32 MiB. Sources with larger indivisible nodes/pages fail with an explicit error instead of bypassing these limits. Unsupported projections need further CRS support. No network point-cloud files are bundled. Automatic profiles retain dataset-specific attribution and licence references; other URLs need their own provenance review.
 
 For a public smoke test, the COPC project uses [Autzen](https://s3.amazonaws.com/hobu-lidar/autzen-classified.copc.laz). Testing fetches ranges only; this repository does not redistribute that dataset. Automated tests cover HTTP range rejection, frustum/LOD selection, additive parents, cache eviction and stale camera results; the browser smoke test also covers real COPC decoding and switching back to Lamlash.
 
@@ -191,3 +196,13 @@ At close zoom, COPC file discovery prioritizes horizontal overlap with the visib
 Automatic sizing uses projected screen density to limit crowded footprints, with a 1–6 CSS pixel range. A bounded sample of displayed points estimates local density; hidden classes and building clipping are respected. Fixed Pixels mode retains its manual size. This requires an updated editor for the screen-density cap.
 
 COPC decoding crops to a padded, quantized viewport area before sampling in map mode. Minor camera movements reuse that area; approaching or moving beyond it refines the new area. Nodes and hierarchy pages are prioritized by projected detail error, including distance, while retaining the additive ancestors. Most of the file budget goes to files overlapping the viewport; surrounding files retain a small share. Previously sampled nodes can refine when their allocation increases. Point, block and decoder limits still apply: this improves visible density but does not promise every source point or remove occluded/background returns.
+
+## Explicit-file automatic profiles (v0.7.9)
+
+**USA — NOAA Southern Tampa Bay (2021)** indexes 3,180 COPC files; **England — Environment Agency (2022)** indexes 5,887 files. Their explicit native 3D bounds support irregular filenames, partial tiles and overlapping surveys. Both reuse the shared streaming Worker, camera selection, category filters, offsets and bounded memory/block budgets. NOAA bathymetric classes appear under **Other classes**. EA files without WKT use the profile’s EPSG:27700 fallback.
+
+Indices and provenance are described in [public/sources](public/sources/README.md). Height alignment is manual: source heights are retained, and BNG remains approximate without OSTN15 grids. These profiles have been loaded and rendered in the editor; that check does not establish survey accuracy or vertical alignment.
+
+## Regional layers (v0.7.9)
+
+Coverage is tested against exact native file rectangles (or compact Slovenia cells), using the unshifted map centre, independently of zoom and category filters. Indices are bounded and loaded once per plugin activation for discovery; point clouds load only for enabled layers. Inside data gaps an unchecked source disappears. On index failure the layer remains accessible and its status reports the error, rather than silently claiming no coverage. Enabled sources continue to use viewport/frustum selection and pause when unchecked. Each source’s memory setting applies to that layer; simultaneously enabled layers have separate budgets.

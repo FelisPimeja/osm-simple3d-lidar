@@ -5,10 +5,10 @@ export interface Preferences {
   sourceId: string;
 }
 const KEY='osm3d.lidar.preferences.v1';
-export function loadPreferences(): Preferences {
+export function loadPreferences(key = KEY): Preferences {
   const defaults: Preferences={enabled:false,offsets:[0,0,0],hiddenClasses:[],sourceId:'local'};
   try {
-    const value=JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const value=JSON.parse(localStorage.getItem(key) ?? 'null');
     if(!value || typeof value!=='object')return defaults;
     return {
       enabled:value.enabled===true,
@@ -18,6 +18,6 @@ export function loadPreferences(): Preferences {
     };
   }catch{return defaults}
 }
-export function savePreferences(value: Preferences) {
-  try{localStorage.setItem(KEY,JSON.stringify(value))}catch{/* Keep the current session usable when browser storage is unavailable. */}
+export function savePreferences(value: Preferences, key = KEY) {
+  try{localStorage.setItem(key,JSON.stringify(value))}catch{/* Keep the current session usable when browser storage is unavailable. */}
 }

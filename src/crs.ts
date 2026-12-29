@@ -4,6 +4,7 @@ export interface CoordinateSystem { id: string; name: string; definition?: strin
 export const coordinateSystems: readonly CoordinateSystem[] = [
   { id: 'EPSG:27700', name: 'British National Grid — EPSG:27700 (Lamlash)', definition: '+proj=tmerc +lat_0=49 +lon_0=-2 +k=0.9996012717 +x_0=400000 +y_0=-100000 +ellps=airy +towgs84=446.448,-125.157,542.060,0.1502,0.2470,0.8421,-20.4894 +units=m +no_defs', note: 'Approximate Helmert transform; no OSTN15/OSGM15 grids.' },
   { id: 'EPSG:3794', name: 'Slovenia D96/TM — EPSG:3794', definition: '+proj=tmerc +lat_0=0 +lon_0=15 +k=0.9999 +x_0=500000 +y_0=-5000000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs', note: 'ETRS89-SVN to WGS84 is approximate; vertical datum unchanged.' },
+  { id: 'EPSG:32617', name: 'WGS84 / UTM zone 17N — EPSG:32617', definition: '+proj=utm +zone=17 +datum=WGS84 +units=m +no_defs', note: 'Source heights retained; vertical datum unchanged.' },
   { id: 'EPSG:4326', name: 'WGS84 — EPSG:4326' },
   { id: 'EPSG:3857', name: 'Web Mercator — EPSG:3857' },
 ];

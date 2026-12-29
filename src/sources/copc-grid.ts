@@ -1,10 +1,11 @@
+import {parseCopcFiles,selectCopcFiles,fileShares,copcFileExtent,type CopcFileIndex,type CopcFile} from './copc-files';
 import { projector, screenBox, intersectsRegion } from '../copc-plan';
 import { CopcStream } from '../copc-stream';
 import { createProjection, resolveCrs } from '../crs';
 import type { PluginView } from '../editor-api';
 import type { SourceActivity, SourceContext, SourceSession } from './types';
 import { CopcPool } from './copc-pool';
-import { fetchBounded, httpUrl } from './fetch';
+import { fetchBounded, httpUrl, MAX_INDEX_BYTES } from './fetch';
 export interface CopcGridIndex { version: 1; crs: string; cellSize: number; baseUrl: string; urlTemplate: string; tiles: [number,number][]; attribution?: string }
 export function parseCopcGrid(value: unknown): CopcGridIndex {
   const data=value as CopcGridIndex;
@@ -58,7 +59,7 @@ export function tileShares(index:CopcGridIndex,view:PluginView,offset:[number,nu
 }
 type Entry={stream: CopcStream; ids: Set<string>; activity?: SourceActivity; error?: string};
 export class CopcGrid implements SourceSession {
-  private index?: CopcGridIndex;
+  private index?: CopcGridIndex|CopcFileIndex;
   private starting=false;
   private view?: PluginView;
   private offset: [number,number,number]=[0,0,0];
@@ -74,15 +75,16 @@ export class CopcGrid implements SourceSession {
   constructor(private indexUrl:string,private context:SourceContext){this.memory=context.memory;this.pool=new CopcPool(context.workerUrl);}
   async start(){
     if(this.starting||this.index||this.disposed||!this.active)return;this.starting=true;const signal=this.abort.signal;
-    this.context.report('LSS/ARSO: reading tile index…',undefined,{phase:'reading'});
-    try{const data=await fetchBounded(this.indexUrl,2*1048576,signal);if(this.disposed||signal.aborted)return;this.index=parseCopcGrid(JSON.parse(new TextDecoder().decode(data)));this.context.cloud.clear();this.schedule();}
+    this.context.report('COPC: reading file index…',undefined,{phase:'reading'});
+    try{const data=await fetchBounded(this.indexUrl,MAX_INDEX_BYTES,signal);if(this.disposed||signal.aborted)return;const json=JSON.parse(new TextDecoder().decode(data));this.index=json.version===2?parseCopcFiles(json):parseCopcGrid(json);this.context.cloud.clear();this.schedule();}
     catch(e){if(!signal.aborted)this.context.report(String(e));}finally{this.starting=false;if(signal.aborted&&this.active&&!this.disposed&&!this.index)void this.start();}
   }
   setView(view:PluginView,offset:[number,number,number]){this.view=view;this.offset=[...offset];this.schedule();}
   setBudget(value:number){this.memory=Math.max(64,Math.min(512,value));this.refresh();}
   pause(){this.active=false;clearTimeout(this.timer);this.timer=undefined;this.abort.abort();for(const e of this.entries.values())e.stream.pause();this.pool.cancel();}
   resume(){if(this.disposed)return;this.active=true;this.abort=new AbortController();for(const e of this.entries.values())e.stream.resume();if(!this.index)void this.start();else this.schedule();}
-  fit(){this.context.cloud.fit([13.3,45.4,16.7,46.9]);}
+  fit(){if(this.index)this.context.cloud.fit(this.index.version===2?copcFileExtent(this.index):[13.3,45.4,16.7,46.9]);}
+  private label(){return this.index?.version===2?this.index.name:'LSS/ARSO';}
   dispose(){this.disposed=true;this.pause();for(const e of this.entries.values())e.stream.dispose();this.entries.clear();}
   private capacity(){return Math.max(0,Math.min(2000000,Math.floor((this.memory-48)*1048576/96)));}
   private schedule(){if(this.active&&!this.disposed&&!this.timer)this.timer=setTimeout(()=>{this.timer=undefined;this.refresh();},300);}
@@ -92,18 +94,21 @@ export class CopcGrid implements SourceSession {
     // A focused building bounds the source area even when a pitched camera reports
     // a low map zoom. In overview, keep loaded sessions through small zoom changes.
     const loadArea=!!this.view.region || this.view.zoom>=(this.entries.size ? 15 : 16);
-    const cells=loadArea?selectGridTiles(this.index,this.view,this.offset,Math.min(4,Math.max(1,Math.floor((this.memory-48)/16))),new Set(this.entries.keys())):[],wanted=new Set(cells.map(c=>c.join('/')));
+    const limit=Math.min(4,Math.max(1,Math.floor((this.memory-48)/16))),retained=new Set(this.entries.keys());
+    const cells=this.index.version===1&&loadArea?selectGridTiles(this.index,this.view,this.offset,limit,retained):[];
+    const files:CopcFile[]=!loadArea?[]:this.index.version===2?selectCopcFiles(this.index,this.view,this.offset,limit,retained):cells.map(([x,y])=>({id:`${x}/${y}`,url:httpUrl((this.index as CopcGridIndex).urlTemplate.replace('{x}',String(x)).replace('{y}',String(y)),this.index!.baseUrl),bounds:[0,0,0,0,0,0]}));
+    const wanted=new Set(files.map(f=>f.id));
     for(const [key,e]of this.entries)if(!wanted.has(key)){e.stream.dispose();this.entries.delete(key);}
-    if(!loadArea){this.pool.cancel();this.context.report('LSS/ARSO: zoom in to level 16 to load visible tiles.');return;}
-    this.planned=Math.max(1,cells.length);
-    this.shares=tileShares(this.index,this.view,this.offset,cells);
+    if(!loadArea){this.pool.cancel();this.context.report(`${this.label()}: zoom in to level 16 to load visible files.`);return;}
+    this.planned=Math.max(1,files.length);
+    this.shares=this.index.version===2?fileShares(this.index,this.view,this.offset,files):tileShares(this.index,this.view,this.offset,cells);
     // Shrink existing allocations before adding new sessions, preserving the aggregate budget.
     for(const e of this.entries.values()){e.stream.setBudget(this.memory);e.stream.setView(this.view,this.offset);}
-    for(const [x,y]of cells){
-      const key=`${x}/${y}`;if(this.entries.has(key))continue;
-      const ids=new Set<string>(),prefix=`grid:${x}:${y}:`,cloud=this.context.cloud;
+    for(const file of files){
+      const key=file.id;if(this.entries.has(key))continue;
+      const ids=new Set<string>(),prefix=`grid:${key}:`,cloud=this.context.cloud;
       const owned={...cloud,setData:()=>{throw Error('Grid clouds use incremental blocks');},setChunk:(id:string,data:Parameters<typeof cloud.setChunk>[1])=>{cloud.setChunk(prefix+id,data);ids.add(id);},removeChunk:(id:string)=>{cloud.removeChunk(prefix+id);ids.delete(id);},setChunkVisible:(id:string,on:boolean)=>cloud.setChunkVisible(prefix+id,on),clear:()=>{for(const id of ids)cloud.removeChunk(prefix+id);ids.clear();},fit:()=>{}};
-      const url=httpUrl(this.index.urlTemplate.replace('{x}',String(x)).replace('{y}',String(y)),this.index.baseUrl);
+      const url=file.url;
       const entry:Entry={ids,stream:undefined!};
       entry.stream=new CopcStream(url,this.index.crs,owned,this.context.workerUrl,(text,spacing,activity)=>{if(this.disposed||this.entries.get(key)!==entry)return;entry.activity=activity;if(/Error:|Failed|HTTP|exceeds|Unsupported/.test(text))entry.error=text;this.report();},this.memory,{pointLimit:()=>Math.floor(this.capacity()*(this.shares.get(key)??1/this.planned)),blockLimit:()=>Math.max(1,Math.floor(128*(this.shares.get(key)??1/this.planned))),metadataBytes:2*1048576,run:this.pool.run,decode:this.pool.decode});
       this.entries.set(key,entry);entry.stream.setView(this.view,this.offset);void entry.stream.start();
@@ -113,6 +118,6 @@ export class CopcGrid implements SourceSession {
   private report(){
     if(!this.active||this.disposed)return;
     const stats=[...this.entries.values()].map(e=>e.stream.stats()),points=stats.reduce((s,v)=>s+v.points,0),resident=stats.reduce((s,v)=>s+v.resident,0),blocks=stats.reduce((s,v)=>s+v.blocks,0),activity=[...this.entries.values()].find(e=>e.activity)?.activity,error=[...this.entries.values()].find(e=>e.error)?.error,spacing=Math.min(...stats.map(v=>v.spacing));
-    this.context.report(`LSS/ARSO: ${points.toLocaleString()} points · ${stats.filter(s=>s.points>0).length}/${this.entries.size} tiles · L${Math.max(0,...stats.map(s=>s.depth))} · ${blocks} blocks · ~${Math.ceil(48+resident*96/1048576)} / ${this.memory} MiB${!this.entries.size?' · no coverage in view':''}${stats.some(s=>s.limited)?' · detail limited by budget':''}${activity?' · loading…':''}${error?' · '+error:''}`,Number.isFinite(spacing)?spacing:undefined,activity);
+    this.context.report(`${this.label()}: ${points.toLocaleString()} points · ${stats.filter(s=>s.points>0).length}/${this.entries.size} tiles · L${Math.max(0,...stats.map(s=>s.depth))} · ${blocks} blocks · ~${Math.ceil(48+resident*96/1048576)} / ${this.memory} MiB${!this.entries.size?' · no coverage in view':''}${stats.some(s=>s.limited)?' · detail limited by budget':''}${activity?' · loading…':''}${error?' · '+error:''}`,Number.isFinite(spacing)?spacing:undefined,activity);
   }
 }

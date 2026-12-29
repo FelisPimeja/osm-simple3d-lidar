@@ -71,11 +71,10 @@ https://data.geopf.fr/telechargement/download/LiDARHD-NUALID/NUALHD_1-0__LAZ_LAM
 
 HTTP 206; 589 bytes received; total 229,729,892 bytes; COPC confirmed; CORS `*`. Filename indicates Lambert-93 / IGN69; confirm the actual WKT and height metadata before a preset. No full decoding or visual alignment test was performed.
 
-## Suggested order when development resumes
+## Follow-up decoder check
 
-1. Test the NOAA and Environment Agency example URLs end to end using **COPC by URL**, including height alignment and classification. They fit the existing transport without a new format reader.
-2. Add bounded discovery/index profiles for selected, documented survey areas. Keep attribution, acquisition dates and source CRS with each dataset.
-3. For broad US coverage, implement an EPT adapter for the public USGS collection, reusing existing budgets and rendering controls.
-4. Revisit AHN after CORS is resolved; complete source-specific attribution documentation for IGN before adding its automatic preset.
+The NOAA and Environment Agency example files passed bounded real-node decoding through the built Worker, including crop-before-sampling. Version 0.7.9 includes explicit-bound automatic profiles for Southern Tampa Bay (2021) and the mirrored EA 2022 collection, verified loading and rendering in the editor. See the [integration notes](source-integration-plan.md). Vertical alignment remains manual; these profiles require the updated editor’s coverage-toggle API.
 
-No proxy, paid cloud account or new hosted point-data mirror was created during this investigation.
+## Remaining integrations
+
+USGS needs an EPT adapter. Revisit AHN after CORS is resolved; complete source-specific attribution and tile discovery for IGN before adding its automatic preset. Other NOAA collections require their own indices and provenance checks.

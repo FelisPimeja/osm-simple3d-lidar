@@ -1,15 +1,17 @@
 {
   "name": "osm-simple3d-lidar",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "private": true,
   "type": "module",
   "license": "ISC",
-  "description": "View LAS/LAZ, stream COPC and automatically load visible Slovenia LSS/ARSO tiles with bounded memory. View only.",
+  "description": "View LAS/LAZ and stream regional LiDAR sources in the layers panel: Slovenia, NOAA Southern Tampa Bay and Environment Agency England. View only.",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "npm run build && node --test scripts/*.test.mjs",
     "dev": "vite --host 127.0.0.1 --port 5180 --strictPort",
-    "sources:update-slovenia": "node scripts/update-slovenia-index.mjs"
+    "sources:update-slovenia": "node scripts/update-slovenia-index.mjs",
+    "sources:probe": "node scripts/probe-streaming-sources.mjs",
+    "sources:update-files": "python3 scripts/update-copc-file-indices.py"
   },
   "dependencies": {
     "@loaders.gl/las": "^4.5.5",
