@@ -15,7 +15,7 @@ export function parseCopcGrid(value: unknown): CopcGridIndex {
   return data;
 }
 /** Geographic bounds select files; each file's octree then selects actual visible blocks. */
-export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [number,number,number],limit=4) {
+export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [number,number,number],limit=4,retained: ReadonlySet<string> = new Set()) {
   if(!view.bounds||!view.center)return [];
   const convert=createProjection(index.crs).convert,scale=1/(2*Math.PI*6371008.8*Math.cos(view.center[1]*Math.PI/180));
   const native=(lng:number,lat:number)=>{
@@ -24,8 +24,9 @@ export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [n
   };
   const [w,s,e,n]=view.bounds,points=[[w,s],[w,n],[e,s],[e,n],[(w+e)/2,s],[(w+e)/2,n],[w,(s+n)/2],[e,(s+n)/2]].map(([x,y])=>native(x,y));
   const center=native(...view.center),lo=[0,1].map(a=>Math.min(...points.map(p=>p[a]))),hi=[0,1].map(a=>Math.max(...points.map(p=>p[a]))),size=index.cellSize;
+  const score = ([x,y]:[number,number]) => Math.hypot((x+.5)*size-center[0],(y+.5)*size-center[1]) - (retained.has(`${x}/${y}`) ? size*.2 : 0);
   return index.tiles.filter(([x,y])=>x*size<=hi[0]&&(x+1)*size>=lo[0]&&y*size<=hi[1]&&(y+1)*size>=lo[1])
-    .sort((a,b)=>Math.hypot((a[0]+.5)*size-center[0],(a[1]+.5)*size-center[1])-Math.hypot((b[0]+.5)*size-center[0],(b[1]+.5)*size-center[1])).slice(0,limit);
+    .sort((a,b)=>score(a)-score(b)).slice(0,limit);
 }
 type Entry={stream: CopcStream; ids: Set<string>; activity?: SourceActivity; error?: string};
 export class CopcGrid implements SourceSession {
@@ -50,16 +51,16 @@ export class CopcGrid implements SourceSession {
   }
   setView(view:PluginView,offset:[number,number,number]){this.view=view;this.offset=[...offset];for(const e of this.entries.values())e.stream.setView(view,offset);this.schedule();}
   setBudget(value:number){this.memory=Math.max(64,Math.min(512,value));this.refresh();}
-  pause(){this.active=false;clearTimeout(this.timer);this.abort.abort();for(const e of this.entries.values())e.stream.pause();this.pool.cancel();}
+  pause(){this.active=false;clearTimeout(this.timer);this.timer=undefined;this.abort.abort();for(const e of this.entries.values())e.stream.pause();this.pool.cancel();}
   resume(){if(this.disposed)return;this.active=true;this.abort=new AbortController();for(const e of this.entries.values())e.stream.resume();if(!this.index)void this.start();else this.schedule();}
   fit(){this.context.cloud.fit([13.3,45.4,16.7,46.9]);}
   dispose(){this.disposed=true;this.pause();for(const e of this.entries.values())e.stream.dispose();this.entries.clear();}
   private capacity(){return Math.max(0,Math.min(2000000,Math.floor((this.memory-48)*1048576/96)));}
-  private schedule(){clearTimeout(this.timer);if(this.active&&!this.disposed)this.timer=setTimeout(()=>this.refresh(),300);}
+  private schedule(){if(this.active&&!this.disposed&&!this.timer)this.timer=setTimeout(()=>{this.timer=undefined;this.refresh();},300);}
   private refresh(){
     if(!this.active||this.disposed||!this.index||!this.view)return;
     if(!this.view.bounds||!this.view.center){this.context.report('Automatic tiles require an updated editor. Reload the editor.');return;}
-    const cells=this.view.zoom>=16?selectGridTiles(this.index,this.view,this.offset,Math.min(4,Math.max(1,Math.floor((this.memory-48)/16)))):[],wanted=new Set(cells.map(c=>c.join('/')));
+    const cells=this.view.zoom>=16?selectGridTiles(this.index,this.view,this.offset,Math.min(4,Math.max(1,Math.floor((this.memory-48)/16))),new Set(this.entries.keys())):[],wanted=new Set(cells.map(c=>c.join('/')));
     for(const [key,e]of this.entries)if(!wanted.has(key)){e.stream.dispose();this.entries.delete(key);}
     if(this.view.zoom<16){this.pool.cancel();this.context.report('LSS/ARSO: zoom in to level 16 to load visible tiles.');return;}
     this.planned=Math.max(1,cells.length);

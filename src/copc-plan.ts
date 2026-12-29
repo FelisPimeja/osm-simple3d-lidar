@@ -40,12 +40,12 @@ export function screenBox(corners: Float64Array, view: PluginView, offset: [numb
   const width = (Math.max(...xs) - Math.min(...xs)) * view.width / 2, height = (Math.max(...ys) - Math.min(...ys)) * view.height / 2;
   return { pixels: Math.max(width, height), distance: Math.hypot((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2) };
 }
-export function selectNodes(nodes: StreamNode[], view: PluginView, offset: [number, number, number], rootRatio: number, capacity: number) {
+export function selectNodes(nodes: StreamNode[], view: PluginView, offset: [number, number, number], rootRatio: number, capacity: number, retained: ReadonlySet<string> = new Set()) {
   const visible = nodes.flatMap(node => {
     const screen = screenBox(node.corners, view, offset);
-    if (!screen || (node.depth > 0 && screen.pixels * rootRatio * 2 < 2)) return [];
+    if (!screen || (node.depth > 0 && screen.pixels * rootRatio * 2 < (retained.has(node.key) ? 1.4 : 2))) return [];
     return [{ node, screen }];
-  }).sort((a, b) => a.node.depth - b.node.depth || a.screen.distance - b.screen.distance || b.screen.pixels - a.screen.pixels || a.node.key.localeCompare(b.node.key));
+  }).sort((a, b) => a.node.depth - b.node.depth || Number(retained.has(b.node.key)) - Number(retained.has(a.node.key)) || a.screen.distance - b.screen.distance || b.screen.pixels - a.screen.pixels || a.node.key.localeCompare(b.node.key));
   const selected: StreamNode[] = []; const chosen = new Set<string>(), known = new Map(nodes.map(n => [n.key, n])); let count = 0, limited = false;
   for (const { node } of visible) {
     if (!node.pointCount) continue;

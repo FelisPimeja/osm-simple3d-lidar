@@ -31,7 +31,7 @@ try{
   const sessions=[...grid.entries.values()].map(e=>e.stream);
   assert.ok(sessions.reduce((sum,s)=>sum+s.capacity(),0)<=grid.capacity());
   assert.ok(sessions.reduce((sum,s)=>sum+s.options.blockLimit(),0)<=128);
-  for(const s of sessions){s.cloud.setChunk('same-key',{positions:new Float32Array(3)});s.resident.set('same-key',{node:{key:'same-key',depth:0,pointCount:1},used:0,spacing:1});}
+  for(const s of sessions){s.cloud.setChunk('same-key',{positions:new Float32Array(3)});s.resident.set('same-key',{node:{key:'same-key',depth:0,pointCount:1,corners:new Float64Array([0,0,0,1e-6])},used:0,spacing:1});}
   assert.equal(chunks.size,4);
   grid.setBudget(64);assert.equal(grid.entries.size,1);assert.equal(chunks.size,1);
   grid.setView({...view,zoom:14},[0,0,0]);grid.refresh();assert.equal(grid.entries.size,0);assert.equal(chunks.size,0);assert.match(reports.at(-1)[0],/zoom in/);

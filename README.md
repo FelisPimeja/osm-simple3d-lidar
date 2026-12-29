@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.0` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.1` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -129,3 +129,9 @@ Attribution: **Slovenian Environment Agency (ARSO), classified LiDAR point cloud
 ## Clip to building (v0.7)
 
 Reload the updated editor. In building mode, **Clip to building (+2 m)** shows points within the focused building footprint and its 2 m horizontal buffer. Concave outlines, holes and multiple polygons are supported. Clipping follows building edits, newly streamed blocks and manual XY offsets. It changes displayed points only; cached point data remain available when unchecked. Outside building mode clipping is removed and the checkbox is hidden.
+
+## Stable detail while moving (v0.7.1)
+
+Loaded blocks receive priority at the same octree depth and a lower LOD exit threshold. Cached blocks stay displayed during rotation and small zoom changes; after zooming out by more than 0.75 levels they can be hidden again. The shared memory/block limits still apply. Replacement evicts old geometry only after the new block has decoded, immediately before upload. Visible-file discovery also has a small retention margin to avoid switching files near a grid boundary.
+
+Camera updates no longer continually postpone the loader; updates received while busy request a subsequent pass. A failed block does not stop other pending work. Temporary block/hierarchy failures retry automatically up to three times with 1/2/4-second delays; Resume allows another attempt. The point count includes retained displayed blocks, which may extend beyond the viewport or building clip.

@@ -22,6 +22,9 @@ export class CopcStream {
   private active = true;
   private disposed = false;
   private busy = false;
+  private rerun = false;
+  private retries = new Map<string, number>();
+  private retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private copc?: Awaited<ReturnType<typeof Copc.create>>;
   private project?: ReturnType<typeof projector>;
   private nodes = new Map<string, StreamNode>();
@@ -29,7 +32,7 @@ export class CopcStream {
   private metadata = new Map<number, { data: Awaited<ReturnType<typeof Copc.loadHierarchyPage>>; bytes: number; used: number }>();
   private ready = false;
   private starting = false;
-  private resident = new Map<string, { node: StreamNode; used: number; spacing: number }>();
+  private resident = new Map<string, { node: StreamNode; used: number; spacing: number; zoom?: number }>();
   private failed = new Set<string>();
   private pageAttempts = new Set<number>();
   private bounds?: [number, number, number, number];
@@ -63,29 +66,39 @@ export class CopcStream {
     if (this.view && this.copc) {
       const ratio = this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]);
       const wanted = new Set(this.select(this.capacity(), ratio).selected.map(n => n.key));
-      for (const key of this.resident.keys()) this.cloud.setChunkVisible(key, wanted.has(key));
+      for (const key of this.resident.keys()) this.cloud.setChunkVisible(key, this.show(this.resident.get(key)!));
       this.evict(this.capacity(), wanted);
     }
     this.schedule();
   }
-  pause() { this.active = false; clearTimeout(this.timer); this.abort.abort(); }
-  resume() { if (this.disposed) return; this.active = true; if (this.abort.signal.aborted) this.abort = new AbortController(); this.failed.clear(); if (!this.ready) void this.start(); else this.schedule(); }
+  pause() { this.active = false; clearTimeout(this.timer); this.timer = undefined; this.abort.abort(); }
+  resume() { if (this.disposed) return; this.active = true; if (this.abort.signal.aborted) this.abort = new AbortController(); this.failed.clear(); this.retries.clear(); if (!this.ready) void this.start(); else this.schedule(); }
   fit() { if (this.bounds) this.cloud.fit(this.bounds); }
-  dispose() { this.disposed = true; this.pause(); this.worker?.terminate(); for (const key of this.resident.keys()) this.cloud.removeChunk(key); this.resident.clear(); this.nodes.clear(); this.pages.clear(); this.metadata.clear(); this.pageAttempts.clear(); }
+  dispose() { this.disposed = true; this.pause(); this.worker?.terminate(); for (const timer of this.retryTimers) clearTimeout(timer); this.retryTimers.clear(); for (const key of this.resident.keys()) this.cloud.removeChunk(key); this.resident.clear(); this.nodes.clear(); this.pages.clear(); this.metadata.clear(); this.pageAttempts.clear(); }
   stats() {
     const ratio = this.copc ? this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]) : 0;
     const plan = this.view && this.copc ? this.select(this.capacity(),ratio) : { selected: [], limited: false };
-    const wanted = new Set(plan.selected.map(n=>n.key));
-    const shown = [...this.resident.values()].filter(v=>wanted.has(v.node.key));
-    return { limited: plan.limited, points: shown.reduce((s,v)=>s+v.node.pointCount,0), resident: [...this.resident.values()].reduce((s,v)=>s+v.node.pointCount,0), blocks: this.resident.size, depth: Math.max(0,...shown.map(v=>v.node.depth)), spacing: Math.min(...shown.map(v=>v.spacing)) };
+    const shown = [...this.resident.values()].filter(v=>this.show(v));
+    return { limited: plan.limited, points: shown.reduce((s,v)=>s+v.node.pointCount,0), resident: [...this.resident.values()].reduce((s,v)=>s+v.node.pointCount,0), blocks: this.resident.size, depth: Math.max(0,...shown.map(v=>v.node.depth)), spacing: Math.min(...shown.filter(v=>!this.view || screenBox(v.node.corners,this.view,this.offset)).map(v=>v.spacing)) };
   }
   private capacity() { return Math.max(0,Math.min(pointCapacity(this.budget),this.options.pointLimit?.() ?? Infinity)); }
   private select(capacity: number,ratio: number) {
-    const plan = selectNodes([...this.nodes.values()],this.view!,this.offset,ratio,capacity), limit = this.options.blockLimit?.() ?? 128;
+    const plan = selectNodes([...this.nodes.values()],this.view!,this.offset,ratio,capacity,new Set([...this.resident].filter(([,v])=>this.show(v)).map(([key])=>key))), limit = this.options.blockLimit?.() ?? 128;
     if(plan.selected.length>limit){plan.selected=plan.selected.slice(0,limit);plan.limited=true;}
     return plan;
   }
-  private schedule() { clearTimeout(this.timer); if (this.active && !this.disposed) this.timer = setTimeout(() => void this.pump(), 150); }
+  private show(item: { zoom?: number }) { return !this.view || item.zoom === undefined || this.view.zoom >= item.zoom - .75; }
+  private schedule() {
+    if (!this.active || this.disposed || this.timer) return;
+    this.timer = setTimeout(() => { this.timer = undefined; void this.pump(); }, 150);
+  }
+  private retry(key: string) {
+    this.failed.add(key);
+    const attempt = (this.retries.get(key) ?? 0) + 1; this.retries.set(key, attempt);
+    if (attempt > 3) return;
+    const timer = setTimeout(() => { this.retryTimers.delete(timer); this.failed.delete(key); this.pageAttempts.clear(); this.schedule(); }, 1000 * 2 ** (attempt - 1));
+    this.retryTimers.add(timer);
+  }
   private async page(page: { pageOffset: number; pageLength: number }, signal = this.abort.signal) {
     if (this.metadata.has(page.pageOffset)) return;
     if (page.pageLength > 1024 * 1024) throw new Error('COPC hierarchy page exceeds metadata budget');
@@ -155,18 +168,19 @@ export class CopcStream {
     return count;
   }
   private async pump() {
-    if (this.busy || !this.active || this.disposed || !this.view || !this.ready || !this.copc || !this.project) return;
+    if (this.busy) { this.rerun = true; return; }
+    if (!this.active || this.disposed || !this.view || !this.ready || !this.copc || !this.project) return;
     this.busy = true;
     const signal = this.abort.signal;
     try {
       const capacity = this.capacity(), ratio = this.copc.info.spacing / (this.copc.info.cube[3] - this.copc.info.cube[0]);
       const plan = this.select(capacity, ratio);
       const wanted = new Set(plan.selected.map(n => n.key));
-      for (const [key, item] of this.resident) { this.cloud.setChunkVisible(key, wanted.has(key)); if (wanted.has(key)) item.used = ++this.clock; }
+      for (const [key, item] of this.resident) { this.cloud.setChunkVisible(key, this.show(item)); if (wanted.has(key)) item.used = ++this.clock; }
       const next = plan.selected.find(n => !this.resident.has(n.key) && !this.failed.has(n.key));
-      const count = this.evict(capacity, wanted, next?.pointCount ?? 0);
-      const shown = [...this.resident.values()].filter(v => wanted.has(v.node.key));
-      const spacing = Math.min(...shown.map(v => v.spacing));
+      const count = this.evict(capacity, wanted);
+      const shown = [...this.resident.values()].filter(v => this.show(v));
+      const spacing = Math.min(...shown.filter(v=>screenBox(v.node.corners,this.view!,this.offset)).map(v => v.spacing));
       this.report(`COPC: ${shown.reduce((s, v) => s + v.node.pointCount, 0).toLocaleString()} points · ${shown.length} blocks · L${Math.max(0, ...shown.map(v => v.node.depth))} · ~${Math.ceil(32 + count * 96 / 1048576)} / ${this.budget} MiB${plan.limited ? ' · detail limited by budget' : ''}${next ? ' · loading…' : ''}`, Number.isFinite(spacing) ? spacing : undefined,next?{phase:'loading',target:next.key}:undefined);
       if (next) {
         try {
@@ -174,8 +188,6 @@ export class CopcStream {
           if (this.disposed || signal.aborted || !this.active || !this.view) return;
           const reserved = this.select(this.capacity(),ratio);
           if (!reserved.selected.some(n=>n.key===next.key)) return;
-          const held = this.evict(this.capacity(),new Set(reserved.selected.map(n=>n.key)),next.pointCount);
-          if (held + next.pointCount > this.capacity()) return;
           if (next.pointCount * this.copc!.header.pointDataRecordLength > 32 * 1048576) throw new Error('COPC node exceeds decoder memory reserve');
           const bytes = await readRange(this.url, next.pointDataOffset, next.pointDataOffset + next.pointDataLength, signal);
           this.report(`COPC: decoding ${next.key}…`,undefined,{phase:'decoding',target:next.key});
@@ -185,14 +197,15 @@ export class CopcStream {
           const stillWanted = !signal.aborted && this.active && currentWanted.has(next.key);
           if (!stillWanted) { this.schedule(); return; }
           this.evict(this.capacity(), currentWanted, next.pointCount);
-          this.cloud.setChunk(next.key, data); this.resident.set(next.key, { node: next, used: ++this.clock, spacing: data.spacing });
+          this.cloud.setChunk(next.key, data); this.resident.set(next.key, { node: next, used: ++this.clock, spacing: data.spacing, zoom: this.view!.zoom });
+          this.retries.delete(next.key);
           };
           await (this.options.run ? this.options.run(task) : task());
-        } catch (e) { if (!signal.aborted) { if (this.failed.size >= 256) this.failed.clear(); this.failed.add(next.key); this.report(`${next.key}: ${String(e)}`); return; } }
+        } catch (e) { if (!signal.aborted) { if (this.failed.size >= 256) this.failed.clear(); this.retry(next.key); this.report(`${next.key}: ${String(e)}`); this.schedule(); return; } }
         this.schedule(); return;
       }
       const page = [...this.pages.values()].find(p => !this.failed.has(p.key) && !this.pageAttempts.has(p.pageOffset) && this.pageAttempts.size < 512 && (() => { const s = screenBox(p.corners, this.view!, this.offset); return s && s.pixels * ratio * 2 >= 2; })());
-      if (page) { this.pageAttempts.add(page.pageOffset); try { await this.page(page, signal); } catch (e) { if (!signal.aborted) { if (this.failed.size >= 256) this.failed.clear(); this.failed.add(page.key); this.report(String(e)); return; } } this.schedule(); }
-    } finally { this.busy = false; if (signal.aborted && this.active && !this.disposed) this.schedule(); }
+      if (page) { this.pageAttempts.add(page.pageOffset); try { await this.page(page, signal); } catch (e) { if (!signal.aborted) { if (this.failed.size >= 256) this.failed.clear(); this.retry(page.key); this.report(String(e)); this.schedule(); return; } } this.schedule(); }
+    } finally { this.busy = false; if (this.rerun || signal.aborted) { this.rerun = false; this.schedule(); } }
   }
 }
