@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.2` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.3` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -143,5 +143,7 @@ File selection now tests conservative 3D tile bounds against the camera frustum 
 With **Clip to building** enabled, the building’s buffered geographic extent also constrains file and octree discovery. The same building keeps its tile set during zoom, and the memory budget is spent on that area. Clipping still uses the exact polygon in the renderer; the discovery extent is a conservative rectangle.
 
 Dense nodes are uniformly sampled in the Worker to fit a bounded share of the point budget, rather than rejected wholesale. Raw compressed nodes still obey the existing fetch/decoder limits. If a tile’s share shrinks, its cached decoded geometry can be resampled locally without a network round trip, retaining spatial coverage. Sampling is indicated by **detail limited by budget**; it trades density for coverage and does not guarantee every original point is shown.
+
+## Building-area density and budget fixes (v0.7.3)
 
 With building clipping enabled, the Worker filters decoded points to a conservative rectangle around the building before sampling. The point budget therefore prioritizes the building area; exact polygon clipping remains in the editor. Changing the building region or manual XY offset reloads cropped blocks; changing zoom alone keeps them. Geographic search padding is approximately one metre regardless of the source CRS units. If the budget shrinks during decoding, the result is sampled again before upload.
