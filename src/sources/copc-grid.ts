@@ -1,3 +1,4 @@
+import { projector, screenBox, intersectsRegion } from '../copc-plan';
 import { CopcStream } from '../copc-stream';
 import { createProjection, resolveCrs } from '../crs';
 import type { PluginView } from '../editor-api';
@@ -22,11 +23,20 @@ export function selectGridTiles(index: CopcGridIndex,view: PluginView,offset: [n
     const x=(lng+180)/360-offset[0]*scale,y=(1-Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))/Math.PI)/2+offset[1]*scale;
     return convert.inverse([x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI]);
   };
-  const [w,s,e,n]=view.bounds,points=[[w,s],[w,n],[e,s],[e,n],[(w+e)/2,s],[(w+e)/2,n],[w,(s+n)/2],[e,(s+n)/2]].map(([x,y])=>native(x,y));
+  const [w,s,e,n]=view.region ?? view.bounds,points=[[w,s],[w,n],[e,s],[e,n],[(w+e)/2,s],[(w+e)/2,n],[w,(s+n)/2],[e,(s+n)/2]].map(([x,y])=>native(x,y));
   const center=native(...view.center),lo=[0,1].map(a=>Math.min(...points.map(p=>p[a]))),hi=[0,1].map(a=>Math.max(...points.map(p=>p[a]))),size=index.cellSize;
-  const score = ([x,y]:[number,number]) => Math.hypot((x+.5)*size-center[0],(y+.5)*size-center[1]) - (retained.has(`${x}/${y}`) ? size*.2 : 0);
-  return index.tiles.filter(([x,y])=>x*size<=hi[0]&&(x+1)*size>=lo[0]&&y*size<=hi[1]&&(y+1)*size>=lo[1])
-    .sort((a,b)=>score(a)-score(b)).slice(0,limit);
+  const project=projector(index.crs);
+  // The geographic envelope discovers candidates; the 3D frustum selects actual visible files.
+  // A conservative national elevation range includes foreground tiles on sloping terrain.
+  return index.tiles.filter(([x,y])=>(x*size<=hi[0]+size&&(x+1)*size>=lo[0]-size&&y*size<=hi[1]+size&&(y+1)*size>=lo[1]-size))
+    .flatMap(cell=>{
+      const [x,y]=cell,corners=new Float64Array(32);let i=0;
+      for(const a of [0,1])for(const b of [0,1])for(const z of [-100,3200]){corners.set(project.world((x+a)*size,(y+b)*size,z),i);i+=4;}
+      if(!intersectsRegion(corners,view,offset))return [];
+      const screen=screenBox(corners,view,offset);if(!screen)return [];
+      return [{cell,screen,retained:retained.has(cell.join('/'))}];
+    }).sort((a,b)=>a.screen.distance-b.screen.distance || a.screen.depth-b.screen.depth || Number(b.retained)-Number(a.retained) || b.screen.area-a.screen.area)
+    .slice(0,limit).map(v=>v.cell);
 }
 type Entry={stream: CopcStream; ids: Set<string>; activity?: SourceActivity; error?: string};
 export class CopcGrid implements SourceSession {
@@ -49,7 +59,7 @@ export class CopcGrid implements SourceSession {
     try{const data=await fetchBounded(this.indexUrl,2*1048576,signal);if(this.disposed||signal.aborted)return;this.index=parseCopcGrid(JSON.parse(new TextDecoder().decode(data)));this.context.cloud.clear();this.schedule();}
     catch(e){if(!signal.aborted)this.context.report(String(e));}finally{this.starting=false;if(signal.aborted&&this.active&&!this.disposed&&!this.index)void this.start();}
   }
-  setView(view:PluginView,offset:[number,number,number]){this.view=view;this.offset=[...offset];for(const e of this.entries.values())e.stream.setView(view,offset);this.schedule();}
+  setView(view:PluginView,offset:[number,number,number]){this.view=view;this.offset=[...offset];this.schedule();}
   setBudget(value:number){this.memory=Math.max(64,Math.min(512,value));this.refresh();}
   pause(){this.active=false;clearTimeout(this.timer);this.timer=undefined;this.abort.abort();for(const e of this.entries.values())e.stream.pause();this.pool.cancel();}
   resume(){if(this.disposed)return;this.active=true;this.abort=new AbortController();for(const e of this.entries.values())e.stream.resume();if(!this.index)void this.start();else this.schedule();}
@@ -65,7 +75,7 @@ export class CopcGrid implements SourceSession {
     if(this.view.zoom<16){this.pool.cancel();this.context.report('LSS/ARSO: zoom in to level 16 to load visible tiles.');return;}
     this.planned=Math.max(1,cells.length);
     // Shrink existing allocations before adding new sessions, preserving the aggregate budget.
-    for(const e of this.entries.values())e.stream.setBudget(this.memory);
+    for(const e of this.entries.values()){e.stream.setBudget(this.memory);e.stream.setView(this.view,this.offset);}
     for(const [x,y]of cells){
       const key=`${x}/${y}`;if(this.entries.has(key))continue;
       const ids=new Set<string>(),prefix=`grid:${x}:${y}:`,cloud=this.context.cloud;

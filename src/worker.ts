@@ -17,10 +17,11 @@ self.onmessage = async (event: MessageEvent<{ kind?: string; id?: number; buffer
       laz ??= createLazPerf({ locateFile: () => lazPerfWasm });
       const decoded = await Las.PointData.decompressChunk(new Uint8Array(buffer), { ...header, pointCount: node.pointCount }, await laz);
       const view = Las.View.create(decoded, header, [], ['X', 'Y', 'Z', 'Classification']);
-      const source = new Float64Array(view.pointCount * 3), colors = new Uint8Array(view.pointCount * 3);
+      const quota=Math.max(1,Math.min(view.pointCount,Math.floor(event.data.maxPoints ?? view.pointCount))), step=Math.max(1,Math.ceil(view.pointCount/quota)), shown=Math.ceil(view.pointCount/step);
+      const source = new Float64Array(shown * 3), colors = new Uint8Array(shown * 3);
       const x = view.getter('X'), y = view.getter('Y'), z = view.getter('Z'), classification = view.getter('Classification');
       const palette: Record<number, number[]> = { 2: [180, 145, 95], 3: [140, 200, 80], 4: [70, 180, 65], 5: [35, 145, 50], 6: [245, 100, 75], 9: [70, 150, 245] };
-      for (let i = 0; i < view.pointCount; i++) { source.set([x(i), y(i), z(i)], i * 3); colors.set(palette[classification(i)] ?? [210, 210, 210], i * 3); }
+      for (let i = 0, out=0; i < view.pointCount; i+=step,out++) { source.set([x(i), y(i), z(i)], out * 3); colors.set(palette[classification(i)] ?? [210, 210, 210], out * 3); }
       const data = projectPoints(source, crs, event.data.zScale ?? 1);
       self.postMessage({ id, ...data, colors, spacing: estimatePointSpacing(data.positions) }, { transfer: [data.positions.buffer, colors.buffer] });
       return;

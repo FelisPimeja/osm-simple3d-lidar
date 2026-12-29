@@ -16,9 +16,10 @@ export function activate(api: PluginApi) {
   const applyClip = () => {
     if (clipRow) clipRow.hidden = !building;
     if (clipInput) { clipInput.checked = clipEnabled; clipInput.disabled = !building?.polygons.length; }
+    if (view) stream?.setView(sourceView(view), offsets);
     cloud.setClip(clipEnabled && building?.polygons.length ? { polygons: building.polygons, buffer: 2 } : undefined);
   };
-  api.onBuildingChange(value => { building = value; applyClip(); });
+
   const moduleBase = new URL('.', import.meta.url);
   let panel: PluginPanel | undefined, worker: Worker | undefined, disposed = false, ticket = 0;
   let download: AbortController | undefined;
@@ -36,7 +37,14 @@ export function activate(api: PluginApi) {
   const source = () => sources.find(s => s.id === sourceId)!;
   const selectedCrs = () => resolveCrs(crs === 'custom' ? customCrs : crs);
   if (!api.onViewChange || !cloud.setChunk) throw new Error('COPC support requires an updated editor. Reload the editor.');
-  api.onViewChange(v => { view = v; stream?.setView(v, offsets); });
+  const sourceView = (v: PluginView): PluginView => {
+    if (!clipEnabled || !building?.polygons.length) return v;
+    const points = building.polygons.flatMap(p=>p.outer), lat = points.reduce((s,p)=>s+p[1],0)/points.length;
+    const dy = 2/111195, dx = dy/Math.cos(lat*Math.PI/180);
+    return {...v, region:[Math.min(...points.map(p=>p[0]))-dx,Math.min(...points.map(p=>p[1]))-dy,Math.max(...points.map(p=>p[0]))+dx,Math.max(...points.map(p=>p[1]))+dy]};
+  };
+  api.onBuildingChange(value => { building = value; applyClip(); });
+  api.onViewChange(v => { view = v; stream?.setView(sourceView(v), offsets); });
   const dropStream = () => { restartLoading = undefined; stream?.dispose(); stream = undefined; loadedAttribution = undefined; };
   const applyPointSize = () => cloud.setPointSize(automatic ? { mode: 'adaptive', diameter: spacing * 2, minPixels: 2, maxPixels: 16 } : size);
   applyPointSize();
@@ -51,7 +59,7 @@ export function activate(api: PluginApi) {
   const settings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
-    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); if (view) stream?.setView(view, offsets); },
+    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; cloud.setOffset(offsets); if (view) stream?.setView(sourceView(view), offsets); },
   });
   let terrainPrompt: HTMLElement | undefined;
   api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
@@ -89,7 +97,7 @@ export function activate(api: PluginApi) {
     const advancedSummary = document.createElement('summary'); advancedSummary.textContent = t('Settings', 'Настройки'); advanced.append(advancedSummary);
     const context = (): SourceContext => ({ cloud, workerUrl: new URL('worker.js', moduleBase), crs: selectedCrs(), memory,
       report: (text, nextSpacing, state) => { updateStatus(text, state); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
-    const begin = (session: SourceSession) => { stream = session; if (view) stream.setView(view, offsets); void stream.start(); };
+    const begin = (session: SourceSession) => { stream = session; if (view) stream.setView(sourceView(view), offsets); void stream.start(); };
     const note = document.createElement('p'); note.className = 'hint panel-note';
     note.textContent = t('Select the file CRS explicitly. British National Grid uses an approximate datum transform; height datum is unchanged. Set Z manually to match the scene (ground is zero without terrain).', 'Выберите систему координат файла. British National Grid: приближённое преобразование без сеток поправок. Система высот сохраняется. Смещением Z совместите облако со сценой (без рельефа земля на нуле).');
     info.append(note);

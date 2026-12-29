@@ -25,7 +25,7 @@ try {
  });
  test('cached detail stays visible during rotation and is replaced only after new data decode, within budget',async()=>{
   const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
-  const {stream,kept,shown}=setup(),old=node('1-0-0-0',20),next=node('1-1-0-0',20);
+  const {stream,kept,shown}=setup(),old=node('1-0-0-0',30),next=node('1-1-0-0',20);
   let release,entered;const waiting=new Promise(r=>entered=r);
   stream.resident.set(old.key,{node:old,used:1,spacing:.1,zoom:19});kept.set(old.key,true);
   stream.nodes.set(next.key,next);
@@ -57,5 +57,29 @@ try {
    await stream.pump();assert.equal(kept.size,0);
    t.mock.timers.tick(1000);assert.ok(scheduled()>0);await stream.pump();assert.equal(kept.size,1);assert.equal(attempts,2);
   }finally{stream.dispose();globalThis.fetch=original;t.mock.timers.reset()}
+ });
+ test('dense nodes are sampled within budget instead of starving a foreground branch',async()=>{
+  const original=globalThis.fetch;globalThis.fetch=async()=>new Response(new Uint8Array(4),{status:206});
+  const {stream,kept}=setup();
+  const root=node('0-0-0-0',100000),front=node('1-0-0-0',100000),back=node('1-1-0-0',100000);
+  stream.nodes=new Map([root,front,back].map(n=>[n.key,n]));
+  const decoded=[];stream.decode=async n=>{decoded.push(n);return {positions:new Float32Array(n.pointCount*3),spacing:.1}};
+  try{
+   await stream.pump();await stream.pump();await stream.pump();
+   assert.equal(kept.size,3);assert.ok(decoded.every(n=>n.sourcePointCount===100000&&n.pointCount<=7));
+   assert.ok([...stream.resident.values()].reduce((s,v)=>s+v.node.pointCount,0)<=30);
+  }finally{stream.dispose();globalThis.fetch=original}
+ });
+ test('a reduced tile share resamples cached coverage without fetching it again',()=>{
+  const {stream,kept}=setup();
+  for(const key of ['0-0-0-0','1-0-0-0']){
+   const n=node(key,20),data={origin:[0,0,0],positions:new Float32Array(60),colors:new Uint8Array(60),spacing:.1};
+   stream.resident.set(key,{node:n,used:1,spacing:.1,zoom:19,data});
+  }
+  stream.resizeCache(20);
+  assert.equal(stream.resident.size,2);assert.equal(kept.size,2);
+  assert.equal([...stream.resident.values()].reduce((s,v)=>s+v.node.pointCount,0),20);
+  for(const item of stream.resident.values())assert.equal(item.data.positions.length,30);
+  stream.dispose();
  });
 } finally {await vite.close()}

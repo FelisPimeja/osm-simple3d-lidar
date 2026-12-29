@@ -7,7 +7,10 @@ try{
  const {parseCopcGrid,selectGridTiles,CopcGrid}=await vite.ssrLoadModule('/src/sources/copc-grid.ts');
  const {CopcPool}=await vite.ssrLoadModule('/src/sources/copc-pool.ts');
  const index=parseCopcGrid(JSON.parse(await readFile(new URL('../public/sources/slovenia-lss.json',import.meta.url))));
- const view={matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],width:1000,height:800,zoom:18,bounds:[14.49,46.05,14.52,46.07],center:[14.505,46.06]};
+ const {projector}=await vite.ssrLoadModule('/src/copc-plan.ts');
+ const origin=projector('EPSG:4326').world(14.505,46.06,0),m=origin[3],sx=1/(1500*m),sy=1/(1000*m),sz=1/(5000*m);
+ const matrix=[sx,0,0,0,0,sy,0,0,0,0,sz,0,-origin[0]*sx,-origin[1]*sy,0,1];
+ const view={matrix,width:1000,height:800,zoom:18,bounds:[14.49,46.05,14.52,46.07],center:[14.505,46.06]};
  test('published compact index matches actual Slovenia cells and selects viewport neighbours',()=>{
   assert.equal(index.tiles.length,21261);assert.ok(index.tiles.some(([x,y])=>x===462&&y===101));
   const selected=selectGridTiles(index,view,[0,0,0]);assert.equal(selected.length,4);assert.ok(selected.every(([x,y])=>x>=460&&x<=464&&y>=100&&y<=104));
@@ -36,5 +39,11 @@ try{
   grid.setBudget(64);assert.equal(grid.entries.size,1);assert.equal(chunks.size,1);
   grid.setView({...view,zoom:14},[0,0,0]);grid.refresh();assert.equal(grid.entries.size,0);assert.equal(chunks.size,0);assert.match(reports.at(-1)[0],/zoom in/);
   grid.dispose();globalThis.fetch=originalFetch;
+ });
+ test('building region keeps the same boundary tiles while zoom changes the viewport',()=>{
+  const focused={...view,region:[14.5049,46.0599,14.5051,46.0601]};
+  const a=selectGridTiles(index,focused,[0,0,0]);
+  const b=selectGridTiles(index,{...focused,zoom:21,bounds:[14.50,46.055,14.51,46.065]},[0,0,0]);
+  assert.ok(a.length>=1&&a.length<=4);assert.deepEqual(a,b);
  });
 }finally{await vite.close()}

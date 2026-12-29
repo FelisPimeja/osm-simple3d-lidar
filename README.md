@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.1` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.2` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -135,3 +135,11 @@ Reload the updated editor. In building mode, **Clip to building (+2 m)** shows p
 Loaded blocks receive priority at the same octree depth and a lower LOD exit threshold. Cached blocks stay displayed during rotation and small zoom changes; after zooming out by more than 0.75 levels they can be hidden again. The shared memory/block limits still apply. Replacement evicts old geometry only after the new block has decoded, immediately before upload. Visible-file discovery also has a small retention margin to avoid switching files near a grid boundary.
 
 Camera updates no longer continually postpone the loader; updates received while busy request a subsequent pass. A failed block does not stop other pending work. Temporary block/hierarchy failures retry automatically up to three times with 1/2/4-second delays; Resume allows another attempt. The point count includes retained displayed blocks, which may extend beyond the viewport or building clip.
+
+## Foreground coverage and zoom (v0.7.2)
+
+File selection now tests conservative 3D tile bounds against the camera frustum and ranks their visible screen intersection, including boxes crossing the near plane. It no longer relies solely on geographic distance between tile centres and the map centre. The Slovenia index uses a conservative elevation range of −100…3200 m for initial discovery; each loaded file supplies its own exact hierarchy bounds.
+
+With **Clip to building** enabled, the building’s buffered geographic extent also constrains file and octree discovery. The same building keeps its tile set during zoom, and the memory budget is spent on that area. Clipping still uses the exact polygon in the renderer; the discovery extent is a conservative rectangle.
+
+Dense nodes are uniformly sampled in the Worker to fit a bounded share of the point budget, rather than rejected wholesale. Raw compressed nodes still obey the existing fetch/decoder limits. If a tile’s share shrinks, its cached decoded geometry can be resampled locally without a network round trip, retaining spatial coverage. Sampling is indicated by **detail limited by budget**; it trades density for coverage and does not guarantee every original point is shown.

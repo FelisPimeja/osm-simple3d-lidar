@@ -65,6 +65,8 @@ try {
   stream.decode=async n=>({count:n.pointCount,spacing:.1});
   try{
    await stream.pump();assert.equal(kept.size,1);
+   // Fill the cache to its limit so the next decoded block must evict the obsolete region.
+   stream.resident.get(a.key).node.pointCount=pointCapacity(64);kept.set(a.key,pointCapacity(64));total=pointCapacity(64);
    // Replace metadata with another visible region, causing eviction before allocation.
    stream.nodes=new Map([[b.key,{...b,corners:corners()}]]);
    await stream.pump();assert.deepEqual(removed,[a.key]);assert.ok(max<=pointCapacity(64));
@@ -73,5 +75,12 @@ try {
    await stream.pump();assert.equal(kept.has(a.key),false);
    stream.dispose();assert.equal(kept.size,0);
   }finally{globalThis.fetch=original;stream.dispose()}
+ });
+ test('foreground boxes crossing the near plane retain their visible screen coverage',()=>{
+  const box=(x0,y0,z0,x1,y1,z1)=>new Float64Array([0,1].flatMap(a=>[0,1].flatMap(b=>[0,1].flatMap(c=>[a?x1:x0,b?y1:y0,c?z1:z0,1e-6]))));
+  const perspective={...view,matrix:[1,0,0,0,0,1,0,0,0,0,-1.02,-1,0,0,-.202,0]};
+  const front=screenBox(box(-.8,-.8,-.3,.8,.8,-.05),perspective,[0,0,0]);
+  const back=screenBox(box(.3,.3,-5,.8,.8,-4),perspective,[0,0,0]);
+  assert.ok(front&&back);assert.equal(front.distance,0);assert.ok(front.area>back.area);assert.ok(front.depth<back.depth);
  });
 } finally { await vite.close(); }

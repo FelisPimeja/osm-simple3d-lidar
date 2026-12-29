@@ -3,7 +3,7 @@ import type { PluginView } from './editor-api';
 export const POINT_BYTES = 96, RESERVE_BYTES = 32 * 1024 * 1024, MAX_BLOCKS = 128;
 export const pointCapacity = (mib: number) => Math.min(2_000_000, Math.floor((mib * 1024 * 1024 - RESERVE_BYTES) / POINT_BYTES));
 export type Bounds3 = [number, number, number, number, number, number];
-export interface StreamNode { key: string; depth: number; pointCount: number; pointDataOffset: number; pointDataLength: number; corners: Float64Array }
+export interface StreamNode { key: string; depth: number; pointCount: number; sourcePointCount?: number; pointDataOffset: number; pointDataLength: number; corners: Float64Array }
 export interface PageNode { key: string; pageOffset: number; pageLength: number; corners: Float64Array }
 const circumference = 2 * Math.PI * 6371008.8;
 export function projector(crs: string) {
@@ -38,14 +38,47 @@ export function screenBox(corners: Float64Array, view: PluginView, offset: [numb
   const points = clip.filter(p => p[3] > 0).map(p => [p[0] / p[3], p[1] / p[3]]);
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
   const width = (Math.max(...xs) - Math.min(...xs)) * view.width / 2, height = (Math.max(...ys) - Math.min(...ys)) * view.height / 2;
-  return { pixels: Math.max(width, height), distance: Math.hypot((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2) };
+  // Rank the intersection with the viewport, not a projected centre far beyond the near plane.
+  let intersection=clip.filter(p=>p[3]>0).map(p=>[p[0]/p[3],p[1]/p[3],p[2]/p[3]]);
+  if(clip.length===8){
+    const faces=[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]];
+    intersection=[];
+    for(const face of faces){
+      let polygon=face.map(i=>clip[i]);
+      for(const axis of [0,1,2])for(const sign of [-1,1]){
+        const out:number[][]=[];
+        for(let i=0;i<polygon.length;i++){
+          const a=polygon[i],b=polygon[(i+1)%polygon.length],da=a[3]+sign*a[axis],db=b[3]+sign*b[axis];
+          if(da>=0)out.push(a);
+          if((da>=0)!==(db>=0)){const t=da/(da-db);out.push(a.map((v,j)=>v+(b[j]-v)*t));}
+        }
+        polygon=out;
+      }
+      intersection.push(...polygon.filter(p=>p[3]>1e-14).map(p=>[p[0]/p[3],p[1]/p[3],p[2]/p[3]]));
+    }
+    // The box can contain the frustum without any box face crossing its interior.
+    if(!intersection.length)intersection=[[-1,-1,-1],[1,1,1]];
+  }
+  const ix=intersection.map(p=>p[0]),iy=intersection.map(p=>p[1]);
+  const left=Math.max(-1,Math.min(...ix)),right=Math.min(1,Math.max(...ix)),bottom=Math.max(-1,Math.min(...iy)),top=Math.min(1,Math.max(...iy));
+  const distance=Math.hypot(left>0?left:right<0?-right:0,bottom>0?bottom:top<0?-top:0);
+  return { pixels: Math.max(width, height), distance, area:Math.max(0,right-left)*Math.max(0,top-bottom), depth:Math.max(-1,Math.min(...intersection.map(p=>p[2]))) };
+}
+export function intersectsRegion(corners:Float64Array, view:PluginView, offset:[number,number,number]) {
+  if(!view.region)return true;
+  const [w,s,e,n]=view.region, loX=(w+180)/360,hiX=(e+180)/360;
+  const mercY=(lat:number)=>(1-Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))/Math.PI)/2;
+  const loY=mercY(n),hiY=mercY(s),xs=[],ys=[];
+  for(let i=0;i<corners.length;i+=4){xs.push(corners[i]+offset[0]*corners[i+3]);ys.push(corners[i+1]-offset[1]*corners[i+3]);}
+  return xs.length>0&&Math.min(...xs)<=hiX&&Math.max(...xs)>=loX&&Math.min(...ys)<=hiY&&Math.max(...ys)>=loY;
 }
 export function selectNodes(nodes: StreamNode[], view: PluginView, offset: [number, number, number], rootRatio: number, capacity: number, retained: ReadonlySet<string> = new Set()) {
   const visible = nodes.flatMap(node => {
+    if(!intersectsRegion(node.corners,view,offset))return [];
     const screen = screenBox(node.corners, view, offset);
     if (!screen || (node.depth > 0 && screen.pixels * rootRatio * 2 < (retained.has(node.key) ? 1.4 : 2))) return [];
     return [{ node, screen }];
-  }).sort((a, b) => a.node.depth - b.node.depth || Number(retained.has(b.node.key)) - Number(retained.has(a.node.key)) || a.screen.distance - b.screen.distance || b.screen.pixels - a.screen.pixels || a.node.key.localeCompare(b.node.key));
+  }).sort((a, b) => a.node.depth - b.node.depth || Number(retained.has(b.node.key)) - Number(retained.has(a.node.key)) || a.screen.distance - b.screen.distance || a.screen.depth-b.screen.depth || b.screen.pixels - a.screen.pixels || a.node.key.localeCompare(b.node.key));
   const selected: StreamNode[] = []; const chosen = new Set<string>(), known = new Map(nodes.map(n => [n.key, n])); let count = 0, limited = false;
   for (const { node } of visible) {
     if (!node.pointCount) continue;
