@@ -12,12 +12,11 @@ export function activate(api: PluginApi) {
   if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
   if (!api.onBuildingChange || !cloud.setClip) throw new Error('Building clipping requires an updated editor. Reload the editor.');
-  let building: PluginBuilding | undefined, clipEnabled = true, clipRow: HTMLLabelElement | undefined, clipInput: HTMLInputElement | undefined;
+  let building: PluginBuilding | undefined;
+  const clipEnabled = () => !!building?.polygons.length && !building.surroundingsShown;
   const applyClip = () => {
-    if (clipRow) clipRow.hidden = !building;
-    if (clipInput) { clipInput.checked = clipEnabled; clipInput.disabled = !building?.polygons.length; }
     if (view) stream?.setView(sourceView(view), offsets);
-    cloud.setClip(clipEnabled && building?.polygons.length ? { polygons: building.polygons, buffer: 2 } : undefined);
+    cloud.setClip(clipEnabled() && building ? { polygons: building.polygons, buffer: 2 } : undefined);
   };
 
   const moduleBase = new URL('.', import.meta.url);
@@ -38,7 +37,7 @@ export function activate(api: PluginApi) {
   const selectedCrs = () => resolveCrs(crs === 'custom' ? customCrs : crs);
   if (!api.onViewChange || !cloud.setChunk) throw new Error('COPC support requires an updated editor. Reload the editor.');
   const sourceView = (v: PluginView): PluginView => {
-    if (!clipEnabled || !building?.polygons.length) return v;
+    if (!clipEnabled() || !building) return v;
     const points = building.polygons.flatMap(p=>p.outer), lat = points.reduce((s,p)=>s+p[1],0)/points.length;
     const dy = 2/111195, dx = dy/Math.cos(lat*Math.PI/180);
     return {...v, region:[Math.min(...points.map(p=>p[0]))-dx,Math.min(...points.map(p=>p[1]))-dy,Math.max(...points.map(p=>p[0]))+dx,Math.max(...points.map(p=>p[1]))+dy]};
@@ -79,12 +78,6 @@ export function activate(api: PluginApi) {
     enableTerrain.textContent = t('Enable 3D terrain', 'Включить 3D-рельеф');
     enableTerrain.onclick = () => api.setTerrainEnabled(true);
     terrainActions.append(enableTerrain); terrainPrompt.append(terrainHint, terrainActions); body.append(terrainPrompt);
-    clipRow = document.createElement('label'); clipRow.className = 'toggle';
-    clipInput = document.createElement('input'); clipInput.type = 'checkbox';
-    clipInput.onchange = () => { clipEnabled = clipInput!.checked; applyClip(); };
-    clipRow.append(clipInput, t('Clip to building (+2 m)', 'Обрезать по зданию (+2 м)'));
-    clipRow.title = t('Show only points inside the building footprint and its 2 m buffer.', 'Показывать только точки внутри контура здания и буфера 2 м вокруг него.');
-    body.append(clipRow); applyClip();
     const sourceRow = document.createElement('label'); sourceRow.className = 'server-line';
     const sourceSelect = document.createElement('select'); sourceSelect.setAttribute('aria-label', t('LiDAR source', 'Источник LiDAR'));
     for (const entry of sources) { const option = document.createElement('option'); option.value = entry.id; option.textContent = t(...entry.name); sourceSelect.append(option); }
@@ -267,7 +260,7 @@ export function activate(api: PluginApi) {
     button(t('Clear', 'Убрать точки'), () => { const restart = restartLoading; stop(); dropStream(); cloud.clear(); restartLoading = restart; setPaused(!!restart, true); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
     refreshSource();
     if (source().automaticIndex && !stream) startAutomatic();
-    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; clipRow = undefined; clipInput = undefined; stop(); toggle.set(false); });
+    panel.onClose(() => { panel = undefined; terrainPrompt = undefined; pauseButton = undefined; stop(); toggle.set(false); });
   }, settings);
   return () => { disposed = true; indicator.clear(); stop(); dropStream(); panel?.close(); };
 }

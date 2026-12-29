@@ -7,7 +7,7 @@ A standalone, view-only plugin for [OSM Simple 3D Editor](https://github.com/Fel
 Requires an editor build with the point-cloud API, docked panels, shared layer offset settings and terrain controls (API 1). Version 0.6.0 also requires adaptive sizing, incremental point-cloud blocks and camera snapshots with geographic bounds/center; reload an updated editor before connecting it. Version 0.6.1 additionally requires the shared status indicator API.
 
 1. Open **Personal settings → Plugins → Custom** in the editor.
-2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.4` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
+2. Enter `FelisPimeja/osm-simple3d-lidar@v0.7.5` and click **Connect**. Confirm the editor's custom-code prompt if you trust this repository.
 3. Under **Map layers → Plugin layers**, check **LiDAR points (prototype)**.
 4. Choose **Source**: local LAS/LAZ, COPC URL, or a Slovenia tile profile. **Open Lamlash sample** remains available. Select the file CRS when opening local data.
 5. The source panel opens in the right column, using normal editor controls. When terrain is off it offers **Enable 3D terrain**, without forcing a change. Point size stays in this panel: **Automatic** is the default, with **Pixels** retaining a manual, fixed CSS-pixel size. The manual value survives switching modes and collapsing the panel. Open the disclosure arrow next to the LiDAR layer in **Map layers** for east/north/elevation offsets and reset, using the same controls as imagery. Without terrain the editor's ground is zero, so source elevations generally need a Z offset. Collapsing the panel leaves the cloud visible. Closing it hides the cloud; reopening retains the cloud and offsets for this session. Disabling the plugin frees its resources.
@@ -128,7 +128,7 @@ Attribution: **Slovenian Environment Agency (ARSO), classified LiDAR point cloud
 
 ## Clip to building (v0.7)
 
-Reload the updated editor. In building mode, **Clip to building (+2 m)** is enabled by default and shows points within the focused building footprint and its 2 m horizontal buffer. Concave outlines, holes and multiple polygons are supported. Clipping follows building edits, newly streamed blocks and manual XY offsets. It changes displayed points only; cached point data remain available when unchecked. Outside building mode clipping is removed and the checkbox is hidden.
+Reload the updated editor. In building mode, point-cloud clipping follows the editor’s **Show Surroundings** control (Shift+N): with surroundings hidden, points are clipped to the focused building footprint and its 2 m horizontal buffer; with surroundings shown, clipping is removed. There is no separate clipping checkbox. Reload an updated editor to receive surroundings changes; older editor builds keep building clipping enabled. Concave outlines, holes and multiple polygons are supported. Clipping follows building edits, newly streamed blocks and manual XY offsets. It changes displayed points only; cached point data remain available when surroundings are shown. Outside building mode clipping is removed and the cloud is not clipped.
 
 ## Stable detail while moving (v0.7.1)
 
@@ -140,7 +140,7 @@ Camera updates no longer continually postpone the loader; updates received while
 
 File selection now tests conservative 3D tile bounds against the camera frustum and ranks their visible screen intersection, including boxes crossing the near plane. It no longer relies solely on geographic distance between tile centres and the map centre. The Slovenia index uses a conservative elevation range of −100…3200 m for initial discovery; each loaded file supplies its own exact hierarchy bounds.
 
-With **Clip to building** enabled, the building’s buffered geographic extent also constrains file and octree discovery. The same building keeps its tile set during zoom, and the memory budget is spent on that area. Clipping still uses the exact polygon in the renderer; the discovery extent is a conservative rectangle.
+With surroundings hidden in building mode, the building’s buffered geographic extent also constrains file and octree discovery. The same building keeps its tile set during zoom, and the memory budget is spent on that area. Clipping still uses the exact polygon in the renderer; the discovery extent is a conservative rectangle.
 
 Dense nodes are uniformly sampled in the Worker to fit a bounded share of the point budget, rather than rejected wholesale. Raw compressed nodes still obey the existing fetch/decoder limits. If a tile’s share shrinks, its cached decoded geometry can be resampled locally without a network round trip, retaining spatial coverage. Sampling is indicated by **detail limited by budget**; it trades density for coverage and does not guarantee every original point is shown.
 
@@ -151,3 +151,7 @@ With building clipping enabled, the Worker filters decoded points to a conservat
 ## Default building clipping and low-zoom retention (v0.7.4)
 
 Building clipping (+2 m) is enabled by default. A focused building loads at any map zoom, avoiding tile disposal when a low, pitched camera crosses zoom 16. In overview, loading starts at zoom 16 and existing sessions remain eligible down to zoom 15, subject to visibility and memory limits.
+
+## Follow Show Surroundings (v0.7.5)
+
+Point-cloud clipping now follows the editor’s Show Surroundings control (Shift+N). Hiding surroundings clips points to the focused building with a 2 m buffer and restricts COPC discovery to that area. Showing surroundings removes both restrictions. The separate clipping checkbox has been removed. Update and reload the editor to receive surroundings state; older builds retain building clipping.
