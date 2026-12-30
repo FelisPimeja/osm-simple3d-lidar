@@ -24,22 +24,26 @@ try{
   const originalStorage=globalThis.localStorage,originalDocument=globalThis.document;const stored=new Map();
   globalThis.localStorage={getItem:key=>stored.get(key)??null,setItem:(key,value)=>stored.set(key,value)};globalThis.document=documentStub;
   const mount=()=>{
-   const layers=new Map(),clouds=[],offsets=[];
+   const layers=new Map(),clouds=[],offsets=[],actions=new Map();
    const dispose=activate({lang:'en',addPointCloudOverlay:()=>{const calls={offsets:[],hidden:[],visible:[]};clouds.push(calls);return {setHiddenClasses:v=>calls.hidden.push(v),setOffset:v=>calls.offsets.push(v),setVisible:v=>calls.visible.push(v),setClip(){},setPointSize(){},setChunk(){},clear(){}}},
     onBuildingChange:cb=>cb(undefined),onViewChange(){},onTerrainChange(){},isTerrainEnabled:()=>true,
     createStatusIndicator:()=>({clear(){},set(){}}),createOffsetSettings:options=>{offsets.push(options);return {el:document.createElement('div'),filtered:()=>false}},
+    addOverlayAction:(id,label,click)=>actions.set(id,{label,click}),
     addOverlayToggle:(id,label,title,cb,settings)=>{layers.set(id,{label,settings,toggle:cb});return {set:cb,setAvailable(){}}},openPanel(){throw Error('Separate panel must not open')}});
-   return {layers,clouds,offsets,dispose};
+   return {layers,clouds,offsets,actions,dispose};
   };
   const descendants=el=>[el,...(el.children??[]).filter(e=>typeof e==='object').flatMap(descendants)];
   try{
-   let m=mount();const local=m.layers.get('lidar');assert.equal(local.label,'Lidar data');assert.equal(m.layers.size,4);
+   let m=mount();const local=m.layers.get('lidar');assert.equal(local.label,'Lidar data from file');
+   assert.ok(local.settings.el.children[1].hidden&&local.settings.el.children[2].hidden);
+   assert.equal(descendants(local.settings.el).some(e=>e.attributes?.['aria-label']==='LiDAR source'),false);
+   assert.equal(m.actions.get('lamlash').label,'Open Lamlash Sample');assert.equal(m.layers.size,4);
    m.offsets[0].onChange({east:3,north:-4,up:5});
    const ground=descendants(local.settings.el).find(e=>e.children?.includes('Ground')).children[0];ground.checked=false;ground.onchange();
-   local.toggle(true);const source=descendants(local.settings.el).find(e=>e.attributes?.['aria-label']==='LiDAR source');source.value='copc';source.onchange();m.dispose();
+   local.toggle(true);m.dispose();
    m=mount();assert.deepEqual(m.clouds[0].offsets.at(-1),[3,-4,5]);assert.deepEqual(m.clouds[0].hidden.at(-1),[2]);assert.equal(m.clouds[0].visible.at(-1),true);
    assert.equal(m.clouds[1].visible.at(-1),false);assert.deepEqual(m.clouds[1].hidden.at(-1),[]);
-   assert.equal(descendants(m.layers.get('lidar').settings.el).find(e=>e.attributes?.['aria-label']==='LiDAR source').value,'copc');
+
    m.layers.get('lidar').toggle(false);m.dispose();m=mount();assert.equal(m.clouds[0].visible.at(-1),false);m.dispose();
   }finally{globalThis.localStorage=originalStorage;globalThis.document=originalDocument}
  });

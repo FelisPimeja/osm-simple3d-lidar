@@ -33,6 +33,7 @@ export interface PluginApi {
     getOffset(): { east: number; north: number; up?: number };
     onChange(offset: { east: number; north: number; up?: number }): void;
   }): { el: HTMLElement; title: string; filtered(): boolean; sync?(): void };
+  addOverlayAction(id: string, label: string, click: () => void): void;
   addOverlayToggle(id: string, label: string, title: string, change: (on: boolean) => void,
     settings?: { el: HTMLElement; title: string; filtered(): boolean; sync?(): void }): { set(on: boolean): void; setAvailable(available: boolean): void };
   openPanel(title: string, options?: { dock: 'right' }): PluginPanel;

@@ -13,6 +13,7 @@ export interface SourceDefinition {
 }
 /** Source metadata is independent of projection definitions and transport implementations. */
 export const sources: readonly SourceDefinition[] = [
+  { id: 'lamlash', name: ['Lamlash', 'Lamlash'], kind: 'file', crs: 'EPSG:27700', attribution: 'Lamlash: © Crown copyright Scottish Government, OGL v3.0', homepage: 'https://registry.opendata.aws/scottish-lidar/' },
   { id: 'local', name: ['Local LAS/LAZ', 'Локальный LAS/LAZ'], kind: 'file' },
   { id: 'copc', name: ['COPC by URL', 'COPC по URL'], kind: 'copc' },
   { id: 'slovenia-lss', automaticIndex: 'sources/slovenia-lss.json', name: ['Slovenia — LSS / ARSO tiles', 'Словения — тайлы LSS / ARSO'], kind: 'tiles', crs: 'EPSG:3794', homepage: 'https://registry.opendata.aws/open-lidar-data/', attribution: 'Slovenia LSS 2011–2015 — ARSO / GURS, CC BY 4.0; COPC: Flai Open LiDAR Data', description: ['Automatically loads visible LSS/ARSO tiles from the public Open LiDAR Data COPC mirror at zoom 16+. No account or proxy is needed.', 'Автоматически загружает видимые тайлы LSS/ARSO из публичного COPC-зеркала Open LiDAR Data с масштаба 16. Аккаунт и прокси не нужны.'] },
