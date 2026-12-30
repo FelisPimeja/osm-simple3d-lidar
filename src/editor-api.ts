@@ -15,6 +15,7 @@ export interface PluginApi {
     clear(): void;
   };
   onViewChange(cb: (view: PluginView) => void): void;
+  registerSource?(source: { kind: string; name: string; isActive(): boolean }): () => void;
   addPointCloudOverlay(): {
     setData(data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array; classifications?: Uint8Array }): void;
     setChunk(id: string, data: { origin: [number, number, number]; positions: Float32Array; colors?: Uint8Array; classifications?: Uint8Array }): void;
@@ -23,6 +24,7 @@ export interface PluginApi {
     setOffset(offset: [number, number, number]): void;
     setPointSize(size: number | { mode: 'adaptive'; diameter: number; screenDensity?: boolean; minPixels?: number; maxPixels?: number }): void;
     setVisible(on: boolean): void;
+    hasVisibleData?(): boolean;
     setHiddenClasses(classes: readonly number[]): void;
     setClip(clip?: { polygons: PluginBuilding['polygons']; buffer: number }): void;
     clear(): void;

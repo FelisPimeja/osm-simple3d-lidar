@@ -65,6 +65,8 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   let customCrs = '';
   const source = () => sources.find(s => s.id === sourceId)!;
   crs = source().crs ?? crs;
+  const unregisterSource = api.registerSource?.({kind: 'lidar', name: source().changesetName ?? source().name[0],
+    isActive: () => visible && !disposed && (cloud.hasVisibleData?.() ?? (hasFile || !!stream))});
   const persist = () => { if (!disposed) savePreferences({...preferences, enabled:visible, offsets:[...offsets], sourceId}, preferenceKey); };
   cloud.setOffset(offsets);
   cloud.setHiddenClasses(preferences.hiddenClasses);
@@ -265,5 +267,5 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   syncControls();
 
   if (preferences.enabled) toggle.set(true);
-  return { openSample: () => { if (!visible) toggle.set(true); if (hasFile) cloud.fit(); else if (!worker && !download) void loadSample(); }, dispose: () => { disposed = true; coverageAbort.abort(); indicator.clear(); stop(); dropStream(); } };
+  return { openSample: () => { if (!visible) toggle.set(true); if (hasFile) cloud.fit(); else if (!worker && !download) void loadSample(); }, dispose: () => { disposed = true; unregisterSource?.(); coverageAbort.abort(); indicator.clear(); stop(); dropStream(); } };
 }

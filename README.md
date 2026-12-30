@@ -24,9 +24,9 @@ Requires an editor build with the point-cloud API, layer action buttons (`addOve
 6. Layer settings contain **Point size**, **Settings**, **Source information**, collapsed **Point categories** and **Offset** sections. Automatic sizes follow screen density; Pixels uses a fixed manual size. Enable terrain or adjust elevation manually to match source heights. **Show extent**, **Cancel/Resume loading** and **Clear** work from the same settings. Clearing a local file hides its controls until another file is selected. There is no separate LiDAR panel or source selector.
 7. Automatic sources have independent visibility, filters, offsets and streaming budgets. Visibility, category filters and offsets are saved per browser/editor origin; previous preferences migrate to the corresponding layer. Disabling the plugin frees every layer’s resources and removes its action button. Manual COPC URL, multiple-file tile and tile-index controls have been removed from the interface; their transport modules remain available to developers.
 
-Version 0.7.10 requires the updated editor’s layer-action API (`addOverlayAction`) in addition to the coverage-toggle API. Reload the current editor before enabling this plugin.
+Version 0.7.11 requires the updated editor’s layer-action API (`addOverlayAction`) in addition to the coverage-toggle API. Reload the current editor before enabling this plugin.
 
-Editors with the layer-action and coverage-toggle APIs can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.10` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
+Editors with the layer-action and coverage-toggle APIs can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.11` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 
@@ -38,7 +38,7 @@ All release assets are checked in under `dist/`; the editor loads the manifest a
 - Shared CRS registry: British National Grid (EPSG:27700), Slovenia D96/TM (EPSG:3794), WGS84 / UTM 17N (EPSG:32617), WGS84 (EPSG:4326), Web Mercator (EPSG:3857), or custom PROJ/WKT.
 - Manual metre offsets and screen-space point size; colour by classification.
 - BNG uses an approximate Helmert transform, without OSTN15/OSGM15 datum grids. Source heights are retained; vertical datums are not transformed.
-- View only: no measurements, snapping, edits, inferred tags, automatic alignment, or automatic registration.
+- Point data remain read only: no point edits, inferred tags, automatic alignment or registration. Updated editor builds support measurements and geometry-tool snapping to displayed points through the separate **LiDAR points** snap type.
 
 The bundled [Lamlash sample](public/samples/README.md) contains 663,010 points around St George's Church. Data: © Crown copyright Scottish Government, Open Government Licence v3.0. The sample is separate from the software's ISC licence.
 
@@ -70,6 +70,20 @@ Before releasing, run `npm test` and commit the updated `dist/` alongside the so
 ## Licence
 
 Software: ISC, see [LICENSE](LICENSE). Sample data: OGL v3.0, see its [provenance](public/samples/README.md).
+
+## Measurements and snapping
+
+In editor builds with LiDAR snapping, expand the snapping button’s arrow and enable **LiDAR points** (**Точки LiDAR** in Russian). It starts enabled with a small **3 CSS pixel** radius, independent of the displayed point size. The tape measure uses exact 3D point coordinates; geometry tools such as push/pull use them as reference targets along their movement axis. The editor’s global snapping switch and temporary Alt suspension also apply.
+
+Only displayed, loaded blocks participate, respecting layer visibility, category filters, building clipping and XYZ offsets. This uses the sampled points currently retained in the browser, without downloading additional survey data. Snapping does not correct source registration, classification or vertical datums. Point-cloud data remain unchanged.
+
+## Changeset sources
+
+In editor builds with `registerSource`, the plugin registers each layer as a LiDAR reference source. An OSM data operation made while a layer has visible, loaded points records `source=lidar` and its public dataset name in `source:lidar`. Multiple used datasets are joined with semicolons. The registry uses stable English dataset names regardless of UI language; local files are recorded as **Local LAS/LAZ**, without file names or paths. Lamlash is attributed as **Scottish Government LiDAR — Lamlash**.
+
+Hidden, empty, cleared or fully filtered/clipped layers do not count as active sources. Cached points in an enabled layer still count when loading is paused. Activation alone, browsing and measurements do not record a source. The check is layer-based; it does not test camera-frustum visibility or occlusion. Sources already recorded for pending edits remain after hiding a layer or disabling the plugin. The editor saves them with its edit snapshots. No source tags are added to individual OSM objects.
+
+Changeset source registration is available since plugin 0.7.11 and requires an editor with the registration API; older builds continue to display clouds but cannot provide this automatic changeset attribution.
 
 ## Automatic sizing
 
@@ -150,7 +164,7 @@ There are at most four active files (fewer at small memory budgets), one shared 
 
 On an older editor, manual files and COPC URLs still work, while automatic discovery explicitly requests an editor update. Current snapshots must include `bounds` and `center`; no new renderer or decoder was added to the editor.
 
-Attribution: **Slovenian Environment Agency (ARSO), classified LiDAR point cloud, 2011–2015, CC BY 4.0**. COPC distribution: **Flai Open LiDAR Data**. [Dataset terms](https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/LSS_2011-2015/license/Lidar_pogoji_uporabe.pdf) confirm commercial/non-commercial use, sharing and processing with source/type/date attribution. No OSM edits or source tags are created automatically.
+Attribution: **Slovenian Environment Agency (ARSO), classified LiDAR point cloud, 2011–2015, CC BY 4.0**. COPC distribution: **Flai Open LiDAR Data**. [Dataset terms](https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/LSS_2011-2015/license/Lidar_pogoji_uporabe.pdf) confirm commercial/non-commercial use, sharing and processing with source/type/date attribution. No OSM objects are edited or source-tagged automatically; changeset reference attribution is handled separately by updated editors as described above.
 
 ## Clip to building (v0.7)
 
