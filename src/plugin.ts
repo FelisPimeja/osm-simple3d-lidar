@@ -1,3 +1,4 @@
+import { appearanceSettings } from './appearance';
 import { loadPreferences, savePreferences } from './preferences';
 import { categorySettings } from './categories';
 import { coordinateSystems, resolveCrs } from './crs';
@@ -34,6 +35,8 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   preferences.sourceId = automaticId ?? 'local';
   const isSample = automaticId === 'lamlash', isAutomatic = !!automaticId && !isSample;
   let hasFile = false, lastFile: File | undefined;
+  let syncAppearance = () => {};
+  let appearanceFiltered = () => false;
   const ru = api.lang === 'ru', t = (en: string, ruText: string) => ru ? ruText : en;
   if (!api.addPointCloudOverlay || !api.addOverlayToggle || !api.createOffsetSettings || !api.onTerrainChange) throw new Error('This plugin requires point-cloud overlay support');
   const cloud = api.addPointCloudOverlay();
@@ -44,6 +47,7 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   const applyClip = () => {
     if (view) stream?.setView(sourceView(view), offsets);
     cloud.setClip(clipEnabled() && building ? { polygons: building.polygons, buffer: 2 } : undefined);
+    syncAppearance();
   };
 
   const moduleBase = new URL('.', import.meta.url);
@@ -80,7 +84,7 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   };
   api.onBuildingChange(value => { building = value; applyClip(); });
   api.onViewChange(v => {
-    view = v; stream?.setView(sourceView(v), offsets);
+    view = v; stream?.setView(sourceView(v), offsets); syncAppearance();
     if (coverage && v.center && coverageCenter !== v.center.join(',')) {
       coverageCenter = v.center.join(','); toggle.setAvailable(coverage(v.center));
     }
@@ -99,14 +103,14 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   const offsetSettings = api.createOffsetSettings({
     vertical: true,
     getOffset: () => ({ east: offsets[0], north: offsets[1], up: offsets[2] }),
-    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; persist(); cloud.setOffset(offsets); if (view) stream?.setView(sourceView(view), offsets); },
+    onChange: o => { offsets = [o.east, o.north, o.up ?? 0]; persist(); cloud.setOffset(offsets); syncAppearance(); if (view) stream?.setView(sourceView(view), offsets); },
   });
-  const settings = categorySettings(offsetSettings, ru, classes => { preferences.hiddenClasses=classes; persist(); cloud.setHiddenClasses(classes); }, preferences.hiddenClasses);
+  const settings = categorySettings(offsetSettings, ru, classes => { preferences.hiddenClasses=classes; persist(); cloud.setHiddenClasses(classes); syncAppearance(); }, preferences.hiddenClasses);
   let terrainPrompt: HTMLElement | undefined;
   api.onTerrainChange(() => { if (terrainPrompt) terrainPrompt.hidden = api.isTerrainEnabled(); });
   const body = document.createElement('div');
   body.className = 'lidar-layer-controls panel-form';
-  const layerSettings = {...settings, el: document.createElement('div')};
+  const layerSettings = {...settings, filtered: () => settings.filtered() || appearanceFiltered(), el: document.createElement('div')};
   layerSettings.el.className = 'basemap-imagery';
   layerSettings.el.append(body, settings.el);
   const entry = automaticId ? source() : undefined;
@@ -140,8 +144,12 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   const sourceInfo = document.createElement('p'); sourceInfo.className = 'hint panel-note'; body.append(sourceInfo);
   const advanced = document.createElement('details'); advanced.className = 'all-tags';
   const advancedSummary = document.createElement('summary'); advancedSummary.textContent = t('Settings', 'Настройки'); advanced.append(advancedSummary);
+  const appearance = appearanceSettings(cloud, preferences, ru, persist);
+  syncAppearance = appearance.sync;
+  appearanceFiltered = appearance.filtered;
+  advanced.append(appearance.el);
   const context = (): SourceContext => ({ cloud, workerUrl: new URL('worker.js', moduleBase), crs: selectedCrs(), memory,
-    report: (text, nextSpacing, state) => { updateStatus(text, state); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
+    report: (text, nextSpacing, state) => { syncAppearance(); updateStatus(text, state); if (nextSpacing && nextSpacing > 0) { spacing = nextSpacing; applyPointSize(); } } });
   const begin = (session: SourceSession) => { stream = session; if (view) stream.setView(sourceView(view), offsets); void stream.start(); };
   const note = document.createElement('p'); note.className = 'hint panel-note';
   note.textContent = t('Select the file CRS explicitly. British National Grid uses an approximate datum transform; height datum is unchanged. Set Z manually to match the scene (ground is zero without terrain).', 'Выберите систему координат файла. British National Grid: приближённое преобразование без сеток поправок. Система высот сохраняется. Смещением Z совместите облако со сценой (без рельефа земля на нуле).');
@@ -180,7 +188,7 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
         else if (data.progress !== undefined) updateStatus(`${t('Decoding', 'Декодирование')}: ${Math.round(data.progress * 100)}%`,{phase:'decoding',target:selected.name,progress:data.progress});
         else {
           try {
-            cloud.setData(data); hasFile = true; cloud.setOffset(offsets); spacing = data.spacing; applyPointSize();
+            cloud.setData(data); hasFile = true; cloud.setOffset(offsets); syncAppearance(); spacing = data.spacing; applyPointSize();
             cloud.fit();
             updateStatus(`${selected.name}: ${data.shown.toLocaleString()} / ${data.count.toLocaleString()} ${t('points. Colours: ground brown, vegetation green, buildings red.', 'точек. Цвета: земля — коричневый, растительность — зелёный, здания — красный.')}`);
           } catch (error) { updateStatus(String(error)); }
@@ -249,7 +257,7 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
       updateStatus(t('Loading cancelled.', 'Загрузка отменена.'));
     }
   });
-  button(t('Clear', 'Убрать точки'), () => { hasFile = false; lastFile = undefined; syncControls(); const restart = isSample ? () => { void loadSample(); } : isAutomatic ? restartLoading : undefined; stop(); dropStream(); cloud.clear(); restartLoading = restart; setPaused(!!restart, true); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
+  button(t('Clear', 'Убрать точки'), () => { hasFile = false; lastFile = undefined; syncControls(); const restart = isSample ? () => { void loadSample(); } : isAutomatic ? restartLoading : undefined; stop(); dropStream(); cloud.clear(); syncAppearance(); restartLoading = restart; setPaused(!!restart, true); updateStatus(t('Cloud removed.', 'Облако удалено.')); });
   const entryInfo = source();
   sourceDescription.textContent = entryInfo.description ? t(...entryInfo.description) : '';
   if (isSample) {

@@ -24,9 +24,9 @@ Requires an editor build with the point-cloud API, layer action buttons (`addOve
 6. Layer settings contain **Point size**, **Settings**, **Source information**, collapsed **Point categories** and **Offset** sections. Automatic sizes follow screen density; Pixels uses a fixed manual size. Enable terrain or adjust elevation manually to match source heights. **Show extent**, **Cancel/Resume loading** and **Clear** work from the same settings. Clearing a local file hides its controls until another file is selected. There is no separate LiDAR panel or source selector.
 7. Automatic sources have independent visibility, filters, offsets and streaming budgets. Visibility, category filters and offsets are saved per browser/editor origin; previous preferences migrate to the corresponding layer. Disabling the plugin frees every layer’s resources and removes its action button. Manual COPC URL, multiple-file tile and tile-index controls have been removed from the interface; their transport modules remain available to developers.
 
-Version 0.7.11 requires the updated editor’s layer-action API (`addOverlayAction`) in addition to the coverage-toggle API. Reload the current editor before enabling this plugin.
+Version 0.7.12 requires the updated editor’s layer-action API (`addOverlayAction`) in addition to the coverage-toggle API. Reload the current editor before enabling this plugin.
 
-Editors with the layer-action and coverage-toggle APIs can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.11` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
+Editors with the layer-action and coverage-toggle APIs can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.12` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 
@@ -214,10 +214,37 @@ COPC decoding crops to a padded, quantized viewport area before sampling in map 
 
 ## Explicit-file automatic profiles (v0.7.9)
 
-**USA — NOAA Southern Tampa Bay (2021)** indexes 3,180 COPC files; **England — Environment Agency (2022)** indexes 5,887 files. Their explicit native 3D bounds support irregular filenames, partial tiles and overlapping surveys. Both reuse the shared streaming Worker, camera selection, category filters, offsets and bounded memory/block budgets. NOAA bathymetric classes appear under **Other classes**. EA files without WKT use the profile’s EPSG:27700 fallback.
+**USA — NOAA Southern Tampa Bay (2021)** indexes 3,180 COPC files; **England — Environment Agency (2022)** indexes 5,887 files. Their explicit native 3D bounds support irregular filenames, partial tiles and overlapping surveys. Both reuse the shared streaming Worker, camera selection, category filters, offsets and bounded memory/block budgets. NOAA classes 40–43, 45 and 65 have separate category toggles and colours (see below). EA files without WKT use the profile’s EPSG:27700 fallback.
 
 Indices and provenance are described in [public/sources](public/sources/README.md). Height alignment is manual: source heights are retained, and BNG remains approximate without OSTN15 grids. These profiles have been loaded and rendered in the editor; that check does not establish survey accuracy or vertical alignment.
 
 ## Regional layers (v0.7.9)
 
 Coverage is tested against exact native file rectangles (or compact Slovenia cells), using the unshifted map centre, independently of zoom and category filters. Indices are bounded and loaded once per plugin activation for discovery; point clouds load only for enabled layers. Inside data gaps an unchecked source disappears. On index failure the layer remains accessible and its status reports the error, rather than silently claiming no coverage. Enabled sources continue to use viewport/frustum selection and pause when unchecked. Each source’s memory setting applies to that layer; simultaneously enabled layers have separate budgets.
+
+## NOAA topobathymetric categories
+
+The category list includes separate controls and colour swatches for the Southern Tampa Bay classes:
+
+| Code | Category | Colour |
+| --- | --- | --- |
+| 40 | Bathymetric bottom | Deep blue |
+| 41 | Water surface | Cyan |
+| 42 | Derived water surface | Violet |
+| 43 | Submerged objects | Magenta |
+| 45 | No bottom detected | Orange |
+| 65 | Auxiliary temporal surface | Slate blue |
+
+These colours are shared by local LAS/LAZ, whole-file tiles and streamed COPC decoding. Unknown classes remain grey under **Other classes**; class 44 is not declared by this NOAA collection and remains there. Class meanings follow the dataset metadata rather than inferring objects from geometry. Saved filters use numeric class codes, so previously hidden NOAA classes remain hidden in their new categories. Re-enable them individually if an earlier **Other classes** filter had hidden them. Reload an updated plugin build to receive the new palette and categories.
+
+Reference: [NOAA Southern Tampa Bay metadata](https://www.fisheries.noaa.gov/inport/item/66913).
+
+## Height colouring and Eye-Dome Lighting
+
+Open a layer’s **Settings → Colouring** and switch between **Classification** and **Elevation Z — Viridis**. The height legend runs from dark violet (low) through green to yellow (high). The numerical limits below it describe source elevation plus the layer’s Z offset, in metres. This is not height above ground or a conversion to sea-level height.
+
+By default, the range is estimated from the 2nd–98th percentile of currently displayed loaded points, using one bounded sample across the whole layer. Category filters, building clipping and hidden blocks are respected. New streamed data or filtering can change the automatic range. Enable **Fix elevation range** to capture the current range, then edit **Minimum Z (m)** and **Maximum Z (m)**. Limits must be finite and minimum must be below maximum; points outside them use the endpoint colours. Disable the checkbox to return to automatic limits. Fixed limits, colouring mode and EDL are saved independently for local files, Lamlash and each regional layer.
+
+**Eye-Dome Lighting (EDL)** is an independent checkbox under the same settings. It enhances depth discontinuities with screen-space shading and combines with either colouring mode. It is off by default, adds a GPU depth pass and uses an additional viewport-sized render target. It preserves building/map occlusion and wireframe behaviour, and does not change point coordinates, filters, snapping or measurements. Disabling EDL on all layers or disabling the plugin releases its render targets.
+
+These controls require an editor build with `setAppearance` and `getHeightRange`. Older editors keep displaying classification colours and show an update notice in the appearance settings. Height colouring, fixed ranges and EDL are available since plugin 0.7.12.

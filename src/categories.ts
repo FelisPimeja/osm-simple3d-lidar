@@ -1,4 +1,6 @@
-export const categories = [
+import { classificationColor } from './classification';
+
+const namedCategories = [
   { name: ['Unclassified', 'Неклассифицированные'], classes: [0, 1] },
   { name: ['Ground', 'Земля'], classes: [2] },
   { name: ['Low vegetation', 'Низкая растительность'], classes: [3] },
@@ -7,8 +9,18 @@ export const categories = [
   { name: ['Buildings', 'Здания'], classes: [6] },
   { name: ['Water', 'Вода'], classes: [9] },
   { name: ['Noise', 'Шум'], classes: [7, 18] },
-  { name: ['Other classes', 'Прочие классы'], classes: Array.from({length:256},(_,i)=>i).filter(i=>![0,1,2,3,4,5,6,7,9,18].includes(i)) },
+  { name: ['Bathymetric bottom (40)', 'Дно (40)'], classes: [40] },
+  { name: ['Water surface (41)', 'Поверхность воды (41)'], classes: [41] },
+  { name: ['Derived water surface (42)', 'Расчётная поверхность воды (42)'], classes: [42] },
+  { name: ['Submerged objects (43)', 'Подводные объекты (43)'], classes: [43] },
+  { name: ['No bottom detected (45)', 'Дно не обнаружено (45)'], classes: [45] },
+  { name: ['Auxiliary surface (65)', 'Вспомогательная поверхность (65)'], classes: [65] },
 ];
+const namedCodes = new Set(namedCategories.flatMap(category => category.classes));
+export const categories = [...namedCategories,
+  {name: ['Other classes', 'Прочие классы'], classes: Array.from({length: 256}, (_, i) => i).filter(i => !namedCodes.has(i))},
+];
+
 type Settings = { el: HTMLElement; title: string; filtered(): boolean; sync?(): void };
 /** Compose category toggles with the editor's standard offset controls. */
 export function categorySettings(offset: Settings, ru: boolean, change: (hidden: number[]) => void, initial: readonly number[] = []): Settings {
@@ -25,7 +37,9 @@ export function categorySettings(offset: Settings, ru: boolean, change: (hidden:
       for(const id of category.classes)if(input.checked)hidden.delete(id);else hidden.add(id);
       change([...hidden]);
     };
-    row.append(input,category.name[ru?1:0]);group.append(row);
+    const swatch=document.createElement('span');swatch.textContent='●';swatch.setAttribute('aria-hidden','true');
+    swatch.setAttribute('style',`color:rgb(${classificationColor(category.classes[0]).join(',')});margin:0 4px`);
+    row.append(input,swatch,category.name[ru?1:0]);group.append(row);
   }
   const shifts=document.createElement('details'), summary=document.createElement('summary');
   summary.textContent=ru?'Смещение':'Offset';shifts.append(summary,offset.el);el.append(shifts);

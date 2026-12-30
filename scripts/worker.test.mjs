@@ -1,3 +1,4 @@
+import {las14ClassificationFixture} from './helpers/las-fixture.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -48,6 +49,14 @@ test('built LAZ worker decodes and projects the real Lamlash sample', async () =
     assert.ok(Math.abs(tile.origin[0] - result.origin[0]) < 1e-8);
     assert.ok(Math.abs(tile.origin[1] - result.origin[1]) < 1e-8);
     assert.ok(Math.abs(tile.origin[2] - result.origin[2]) < 1e-5);
+    const noaaCodes=[1,2,40,41,42,43,45,65,255];
+    const expectedColours=[[210,210,210],[180,145,95],[28,82,140],[0,188,212],[126,87,194],[213,70,153],[237,147,44],[92,115,145],[210,210,210]];
+    for(const kind of [undefined,'tile']) {
+      await self.onmessage({data:{kind,buffer:las14ClassificationFixture(noaaCodes),crs:'EPSG:4326'}});
+      const decoded=messages.at(-1);assert.equal(decoded.error,undefined);
+      assert.deepEqual(Array.from(decoded.classifications),noaaCodes,'LAS 1.4 classification codes are not truncated');
+      assert.deepEqual(Array.from(decoded.colors),expectedColours.flat(),'local-file and tile workers use the same NOAA palette');
+    }
     await self.onmessage({ data: { buffer: new ArrayBuffer(16), crs: 'EPSG:27700' } });
     assert.match(messages.at(-1).error, /LAS\/LAZ/);
   } finally { globalThis.self = previousSelf; globalThis.fetch = previousFetch; globalThis.importScripts = previousImports; globalThis.XMLHttpRequest = previousXHR; }

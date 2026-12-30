@@ -23,6 +23,8 @@ export interface PluginApi {
     setChunkVisible(id: string, on: boolean): void;
     setOffset(offset: [number, number, number]): void;
     setPointSize(size: number | { mode: 'adaptive'; diameter: number; screenDensity?: boolean; minPixels?: number; maxPixels?: number }): void;
+    setAppearance?(appearance: { colorMode: 'classification' | 'height'; heightRange?: [number, number]; edl?: boolean }): void;
+    getHeightRange?(): [number, number] | undefined;
     setVisible(on: boolean): void;
     hasVisibleData?(): boolean;
     setHiddenClasses(classes: readonly number[]): void;

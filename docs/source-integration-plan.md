@@ -32,7 +32,7 @@ These are decoder/transport checks in a Node harness, not a live-browser integra
 | WKT in file | Present | Absent |
 | Vertical unit scale used | 1 | 1 |
 
-URLs and dataset-specific rights references are in the [source shortlist](streaming-sources.md). The checked NOAA node is predominantly bathymetric: it does not demonstrate building classification or guarantee useful building coverage throughout this coastal survey. Classes 40–45 remain available through **Other classes**.
+URLs and dataset-specific rights references are in the [source shortlist](streaming-sources.md). The checked NOAA node is predominantly bathymetric: it does not demonstrate building classification or guarantee useful building coverage throughout this coastal survey. The current plugin exposes separate categories and colours for NOAA classes 40–43, 45 and 65; unknown classes remain under **Other classes**.
 
 ## Constraints confirmed by the probe
 

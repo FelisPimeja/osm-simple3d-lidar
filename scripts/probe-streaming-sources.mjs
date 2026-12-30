@@ -16,6 +16,7 @@ const workerUrl=new URL('../dist/worker.js',import.meta.url),messages=[];
 const vite=await createServer({configFile:false,server:{middlewareMode:true,ws:false,watch:null},appType:'custom'});
 try{
  const {createProjection}=await vite.ssrLoadModule('/src/crs.ts');
+ const {classificationColor}=await vite.ssrLoadModule('/src/classification.ts');
  globalThis.importScripts=()=>{};
  globalThis.XMLHttpRequest=class{
   open(method,url){this.url=url}
@@ -50,7 +51,9 @@ try{
    await self.onmessage({data:{kind:'copc-node',buffer:buffer.buffer,node,header:copc.header,crs,zScale,maxPoints:10000,region}});
    const result=messages.at(-1);assert.ok(result,'Worker response');assert.equal(result.error,undefined);
    assert.equal(result.positions.length%3,0);assert.equal(result.colors.length,result.positions.length);assert.equal(result.classifications.length,result.positions.length/3);
-   assert.ok(result.positions.every(Number.isFinite));return result;
+   assert.ok(result.positions.every(Number.isFinite));
+   for(let i=0;i<result.classifications.length;i++)assert.deepEqual(Array.from(result.colors.subarray(i*3,i*3+3)),classificationColor(result.classifications[i]),'real COPC colours match classification');
+   return result;
   };
   const data=await decode(),[w,s,e,n]=sample.bounds;
   assert.ok(data.positions.length>0&&data.positions.length<=30000);assert.ok(data.origin[0]>=w&&data.origin[0]<=e&&data.origin[1]>=s&&data.origin[1]<=n,'projected origin matches source region');
