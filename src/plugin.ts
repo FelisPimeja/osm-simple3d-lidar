@@ -116,6 +116,7 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   const toggle = api.addOverlayToggle(automaticId ?? 'lidar', entry ? t(...entry.name) : t('Lidar data from file', 'Данные LiDAR из файла'), entry ? t(...entry.name) : t('Add a LAS/LAZ file', 'Добавить LAS/LAZ-файл'), on => {
     visible = on; persist(); cloud.setVisible(on); renderStatus();
     if (!on) { stop(); stream?.pause(); return; }
+    if (!api.isTerrainEnabled()) api.setTerrainEnabled(true);
     stream?.resume(); setPaused(false);
     if (isAutomatic && !stream) startAutomatic();
     if (isSample && !hasFile && !worker && !download) void loadSample();
