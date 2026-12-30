@@ -11,8 +11,12 @@ import { MAX_BYTES } from './limits';
 
 /** Independent view-only layers; all controls live in the editor layer settings. */
 export function activate(api: PluginApi) {
-  if (!api.addOverlayAction) throw Error('LiDAR layer actions require an updated editor. Reload the editor.');
   const previous = loadPreferences();
+  let sample: ReturnType<typeof activateLayer> | undefined;
+  const openSample = () => {
+    sample ??= activateLayer(api, 'lamlash', 'osm3d.lidar.layer.lamlash.v1');
+    sample.openSample();
+  };
   const layers = [undefined, ...sources.filter(s => s.automaticIndex)];
   const dispose = layers.map(entry => {
     const id = entry?.id ?? 'local';
@@ -20,17 +24,12 @@ export function activate(api: PluginApi) {
     try {
       if (!localStorage.getItem(key)) savePreferences({...previous, sourceId: entry?.id ?? (sources.find(s=>s.id===previous.sourceId)?.automaticIndex ? 'local' : previous.sourceId), enabled: previous.enabled && (entry ? previous.sourceId===id : !sources.find(s=>s.id===previous.sourceId)?.automaticIndex)}, key);
     } catch { /* Storage is optional. */ }
-    return activateLayer(api, entry?.id, key);
-  });
-  let sample: ReturnType<typeof activateLayer> | undefined;
-  api.addOverlayAction('lamlash', api.lang==='ru'?'Открыть пример Lamlash':'Open Lamlash Sample', () => {
-    sample ??= activateLayer(api, 'lamlash', 'osm3d.lidar.layer.lamlash.v1');
-    sample.openSample();
+    return activateLayer(api, entry?.id, key, entry ? undefined : openSample);
   });
   if (loadPreferences('osm3d.lidar.layer.lamlash.v1').enabled) sample = activateLayer(api, 'lamlash', 'osm3d.lidar.layer.lamlash.v1');
   return () => { dispose.forEach(layer => layer.dispose()); sample?.dispose(); };
 }
-function activateLayer(api: PluginApi, automaticId: string | undefined, preferenceKey: string) {
+function activateLayer(api: PluginApi, automaticId: string | undefined, preferenceKey: string, openSample?: () => void) {
   const preferences = loadPreferences(preferenceKey);
   preferences.sourceId = automaticId ?? 'local';
   const isSample = automaticId === 'lamlash', isAutomatic = !!automaticId && !isSample;
@@ -205,6 +204,11 @@ function activateLayer(api: PluginApi, automaticId: string | undefined, preferen
   addFile.textContent = t('Add LAS/LAZ file', 'Добавить LAS/LAZ-файл');
   addFile.onclick = () => file.click();
   const fileActions = document.createElement('div'); fileActions.className = 'panel-actions'; fileActions.append(addFile, file); fileActions.hidden = !!automaticId; body.append(fileActions);
+  if (openSample) {
+    const sampleButton = document.createElement('button'); sampleButton.type = 'button';
+    sampleButton.textContent = t('Open Lamlash Sample', 'Открыть пример Lamlash');
+    sampleButton.onclick = openSample; fileActions.append(sampleButton);
+  }
   const memoryRow = document.createElement('label'); memoryRow.className = 'server-line';
   const memoryInput = document.createElement('input'); memoryInput.type = 'number'; memoryInput.min = '64'; memoryInput.max = '512'; memoryInput.step = '32'; memoryInput.value = String(memory); memoryInput.setAttribute('aria-label', 'COPC memory (MiB)');
   memoryInput.onchange = () => { if (!Number.isFinite(memoryInput.valueAsNumber)) return; memory = Math.max(64, Math.min(512, memoryInput.valueAsNumber)); memoryInput.value = String(memory); stream?.setBudget(memory); };

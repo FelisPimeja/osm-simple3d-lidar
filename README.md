@@ -19,14 +19,14 @@ Requires an editor build with the point-cloud API, layer action buttons (`addOve
    <img src="docs/images/enable-lidar-plugin.png" alt="Official plugins: LiDAR points enabled" width="486">
 
 3. Open **Map layers → Plugin layers**. **Lidar data from file** is available everywhere. Expand its settings and use **Add LAS/LAZ file**. Other controls appear after selecting a file. Loading enables the layer and centres the map on the decoded cloud. Local files must be selected again after reloading.
-4. **Open Lamlash Sample** is a separate button in Plugin layers. It creates an independent **Lamlash** layer, loads the sample and centres the map on it. Clicking again centres the loaded sample, or retries a failed load. Its visibility, category filters and offsets are independent of local files; an enabled sample reloads after refreshing the editor.
+4. **Open Lamlash Sample** is inside **Lidar data from file** settings, beside **Add LAS/LAZ file**, and is available before selecting a file. It creates an independent **Lamlash** layer, loads the sample and centres the map on it. Clicking again centres the loaded sample, or retries a failed load. Its visibility, category filters and offsets are independent of local files; an enabled sample reloads after refreshing the editor.
 5. Automatic sources appear as separate layers where the **map centre** is inside actual file coverage: **Slovenia — LSS / ARSO tiles**, **USA — NOAA Southern Tampa Bay (2021)**, or **England — Environment Agency (2022)**. Check a layer to start streaming. An enabled source stays listed outside coverage so it can be switched off. Dataset gaps are preserved; an overall country bounding box is not used.
 6. Layer settings contain **Point size**, **Settings**, **Source information**, collapsed **Point categories** and **Offset** sections. Automatic sizes follow screen density; Pixels uses a fixed manual size. Enable terrain or adjust elevation manually to match source heights. **Show extent**, **Cancel/Resume loading** and **Clear** work from the same settings. Clearing a local file hides its controls until another file is selected. There is no separate LiDAR panel or source selector.
 7. Automatic sources have independent visibility, filters, offsets and streaming budgets. Visibility, category filters and offsets are saved per browser/editor origin; previous preferences migrate to the corresponding layer. Disabling the plugin frees every layer’s resources and removes its action button. Manual COPC URL, multiple-file tile and tile-index controls have been removed from the interface; their transport modules remain available to developers.
 
-Version 0.7.12 requires the updated editor’s layer-action API (`addOverlayAction`) in addition to the coverage-toggle API. Reload the current editor before enabling this plugin.
+Version 0.7.13 requires the editor’s coverage-toggle API. Height colouring and EDL additionally require its appearance API; the sample button no longer requires `addOverlayAction`. Reload the current editor before enabling this plugin.
 
-Editors with the layer-action and coverage-toggle APIs can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.12` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
+Editors with the coverage-toggle API can also connect `FelisPimeja/osm-simple3d-lidar@v0.7.13` under **Custom**. Confirm the editor's custom-code prompt if you trust this repository. An older editor may still require an update for the rendering API used by this plugin.
 
 All release assets are checked in under `dist/`; the editor loads the manifest and ES modules through jsDelivr. No npm installation is required to use the plugin.
 
@@ -146,7 +146,7 @@ This is a schema example, not a CLSS endpoint or an actual tile. URLs resolve re
 
 ## Layer settings layout
 
-The local-file layer initially shows only **Add LAS/LAZ file**. Selecting a file reveals point sizing, **Settings**, **ⓘ Source information**, loading actions, **Point categories** and **Offset**. Coordinate-system controls and the automatic layers’ cloud memory budget are under **Settings**. Changing the file CRS decodes the retained local file again; for a custom definition, commit the PROJ/WKT field to apply it. Source information, categories and offsets are collapsed by default. Attribution and source links remain visible. The sample has its own layer and credit; automatic regional layers have no file picker.
+The local-file layer initially shows **Add LAS/LAZ file** and **Open Lamlash Sample**. Selecting a file reveals point sizing, **Settings**, **ⓘ Source information**, loading actions, **Point categories** and **Offset**. Coordinate-system controls and the automatic layers’ cloud memory budget are under **Settings**. Changing the file CRS decodes the retained local file again; for a custom definition, commit the PROJ/WKT field to apply it. Source information, categories and offsets are collapsed by default. Attribution and source links remain visible. The sample has its own layer and credit; automatic regional layers have no file picker.
 
 ## Loading status
 

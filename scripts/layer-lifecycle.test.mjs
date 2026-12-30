@@ -20,6 +20,7 @@ try {
   globalThis.Worker=class {constructor(){workers.push(this)}postMessage(){}terminate(){this.terminated=true}};
   const descendants=el=>[el,...(el.children??[]).filter(e=>typeof e==='object').flatMap(descendants)];
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const openSample=()=>descendants(layers.get('lidar').settings.el).find(el=>el.textContent==='Open Lamlash Sample').onclick();
   const mount=()=>activate({lang:'en',
    addPointCloudOverlay:()=>{const cloud={fits:0,data:0,clear(){},fit(){this.fits++},setData(){this.data++},setHiddenClasses(){},setOffset(){},setVisible(){},setClip(){},setPointSize(){},setChunk(){}};clouds.push(cloud);return cloud},
    onBuildingChange:cb=>cb(undefined),onViewChange(){},onTerrainChange(){},isTerrainEnabled:()=>true,
@@ -29,15 +30,15 @@ try {
   });
   let dispose;
   try {
-   dispose=mount();actions.get('lamlash')();actions.get('lamlash')();await settle();
+   dispose=mount();assert.equal(actions.size,0);openSample();openSample();await settle();
    assert.equal(requests,1);assert.equal(workers.length,1);assert.equal(clouds.length,5);
    workers.at(-1).onmessage({data:{error:'Invalid sample'}});
-   actions.get('lamlash')();await settle();assert.equal(requests,2);assert.equal(workers.length,2);
+   openSample();await settle();assert.equal(requests,2);assert.equal(workers.length,2);
    workers.at(-1).onmessage({data:{spacing:0.1,shown:1,count:1}});
    const sample=clouds.at(-1);assert.equal(sample.data,1);assert.equal(sample.fits,1);
-   actions.get('lamlash')();assert.equal(requests,2);assert.equal(sample.fits,2);
+   openSample();assert.equal(requests,2);assert.equal(sample.fits,2);
    descendants(layers.get('lamlash').settings.el).find(el=>el.textContent==='Clear').onclick();
-   actions.get('lamlash')();await settle();assert.equal(requests,3);
+   openSample();await settle();assert.equal(requests,3);
    dispose();assert.ok(workers.at(-1).terminated);
    dispose=mount();await settle();assert.equal(requests,4);assert.equal(clouds.length,10);
    assert.equal(JSON.parse(stored.get('osm3d.lidar.layer.local.v1')).enabled,false);

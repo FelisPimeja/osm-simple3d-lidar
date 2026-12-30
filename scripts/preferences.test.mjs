@@ -37,7 +37,7 @@ try{
    let m=mount();const local=m.layers.get('lidar');assert.equal(local.label,'Lidar data from file');
    assert.ok(local.settings.el.children[1].hidden&&local.settings.el.children[2].hidden);
    assert.equal(descendants(local.settings.el).some(e=>e.attributes?.['aria-label']==='LiDAR source'),false);
-   assert.equal(m.actions.get('lamlash').label,'Open Lamlash Sample');assert.equal(m.layers.size,4);
+   assert.equal(m.actions.size,0);assert.ok(local.settings.el.children[0].children.some(el=>el.textContent==='Open Lamlash Sample'));assert.equal(m.layers.size,4);
    m.offsets[0].onChange({east:3,north:-4,up:5});
    const ground=descendants(local.settings.el).find(e=>e.children?.includes('Ground')).children[0];ground.checked=false;ground.onchange();
    local.toggle(true);m.dispose();
